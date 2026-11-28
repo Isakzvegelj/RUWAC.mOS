@@ -1,0 +1,35 @@
+#!/usr/bin/env ruby
+
+require 'uri'
+
+version, sha256, url, homepage = ARGV
+abort 'Usage: render-cask.rb VERSION SHA256 DOWNLOAD_URL HOMEPAGE' unless ARGV.length == 4
+abort 'Expected a release version' unless version.match?(/\A\d+\.\d+\.\d+\z/)
+abort 'Expected the SHA-256 of the notarized release archive' unless sha256.match?(/\A[0-9a-f]{64}\z/)
+
+[url, homepage].each do |value|
+  begin
+    parsed = URI.parse(value)
+    abort 'Expected an HTTPS URL without embedded credentials' unless parsed.is_a?(URI::HTTPS) && parsed.host && parsed.userinfo.nil?
+  rescue URI::InvalidURIError
+    abort 'Expected a valid HTTPS URL'
+  end
+end
+
+abort 'Expected a notarized distribution archive name' unless URI.parse(url).path.end_with?("/RUWAC-macOS-#{version}.zip")
+
+puts <<~CASK
+  cask "ruwac" do
+    version #{version.dump}
+    sha256 #{sha256.dump}
+
+    url #{url.dump}
+    name "RUWAC"
+    desc "Manage remote RUWAC terminals and files"
+    homepage #{homepage.dump}
+
+    depends_on macos: ">= :sonoma"
+
+    app "RUWAC.app"
+  end
+CASK

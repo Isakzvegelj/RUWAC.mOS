@@ -1,0 +1,50 @@
+name: RUWACMac
+options:
+  deploymentTarget:
+    macOS: "14.0"
+packages:
+  SwiftTerm:
+    url: https://github.com/migueldeicaza/SwiftTerm.git
+    exactVersion: "1.18.0"
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    GENERATE_INFOPLIST_FILE: YES
+targets:
+  RUWACMac:
+    type: application
+    platform: macOS
+    sources: [App]
+    dependencies:
+      - package: SwiftTerm
+    settings:
+      base:
+        PRODUCT_NAME: RUWAC
+        PRODUCT_BUNDLE_IDENTIFIER: com.pzb.ruwac.mac
+        MARKETING_VERSION: "0.1.0"
+        CURRENT_PROJECT_VERSION: "1"
+        INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.developer-tools
+        ENABLE_HARDENED_RUNTIME: YES
+        CODE_SIGN_IDENTITY: "-"
+        CODE_SIGN_STYLE: Manual
+      configs:
+        Debug:
+          ENABLE_HARDENED_RUNTIME: NO
+  RUWACMacTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources: [Tests]
+    dependencies:
+      - target: RUWACMac
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.pzb.ruwac.mac.tests
+        CODE_SIGN_IDENTITY: "-"
+        TEST_HOST: $(BUILT_PRODUCTS_DIR)/RUWAC.app/Contents/MacOS/RUWAC
+schemes:
+  RUWACMac:
+    build:
+      targets:
+        RUWACMac: all
+    test:
+      targets: [RUWACMacTests]
