@@ -114,6 +114,9 @@ extension EnvironmentValues {
 final class WorkspaceTerminalView: LocalProcessTerminalView {
     weak var workspaceSelection: WorkspaceSelection?
     weak var sizingControl: TerminalSizingControl?
+    var displayPalette = TerminalAppearance.Palette.standard
+    var displayPaletteVivid = true
+    lazy var defaultTerminalColors = (background: nativeBackgroundColor, foreground: nativeForegroundColor, caret: caretColor)
     private(set) var engineTextSelectionReady = false
     func enableDesktopControls(copy: Bool) {
         getTerminal().registerOscHandler(code: 7779) { [weak self] message in
@@ -323,8 +326,14 @@ final class WorkspaceTerminalView: LocalProcessTerminalView {
         scroll.frame.size = NSSize(width: 580, height: 260)
         guard let selection = scroll.documentView as? NSTextView else { return }
         selection.isEditable = false
-        selection.font = .monospacedSystemFont(ofSize: NSFont.systemFontSize, weight: .regular)
-        selection.string = text
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.lineHeightMultiple = lineSpacing
+        var style: [NSAttributedString.Key: Any] = [.font: font, .paragraphStyle: paragraph]
+        if displayPalette != .standard {
+            selection.backgroundColor = nativeBackgroundColor
+            style[.foregroundColor] = nativeForegroundColor
+        }
+        selection.textStorage?.setAttributedString(NSAttributedString(string: text, attributes: style))
         selection.setAccessibilityLabel("Terminal output")
 
         let alert = NSAlert()

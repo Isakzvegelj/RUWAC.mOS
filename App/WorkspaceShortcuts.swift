@@ -3,6 +3,7 @@ import SwiftUI
 
 struct WorkspaceShortcutMonitor: NSViewRepresentable {
     let openMachines: () -> Void
+    let openAgents: () -> Void
     let selectTab: (Int) -> Void
     let tabCount: Int
     @Binding var mapsKeys: Bool
@@ -14,6 +15,7 @@ struct WorkspaceShortcutMonitor: NSViewRepresentable {
 
     func updateNSView(_ view: WorkspaceShortcutView, context: Context) {
         view.openMachines = openMachines
+        view.openAgents = openAgents
         view.selectTab = selectTab
         view.tabCount = tabCount
         view.mapsKeys = mapsKeys
@@ -41,6 +43,7 @@ final class WorkspaceShortcutView: NSView {
     ]
 
     var openMachines: (() -> Void)?
+    var openAgents: (() -> Void)?
     var selectTab: ((Int) -> Void)?
     var modeChanged: ((Bool) -> Void)?
     var hintsChanged: ((Bool) -> Void)?
@@ -152,11 +155,20 @@ final class WorkspaceShortcutView: NSView {
         case .keyDown:
             heldKeys.insert(event.keyCode)
             if capturedKeys.contains(event.keyCode) { return nil }
-            if hostOption, event.charactersIgnoringModifiers?.lowercased() == "m" || event.keyCode == 46 {
-                capturedKeys.insert(event.keyCode)
-                lastTabKey = nil
-                if !event.isARepeat { openMachines?() }
-                return nil
+            if hostOption {
+                let letter = event.charactersIgnoringModifiers?.lowercased()
+                let action: (() -> Void)?
+                switch (letter, event.keyCode) {
+                case ("m", _), (nil, 46): action = openMachines
+                case ("a", _), (nil, 0): action = openAgents
+                default: action = nil
+                }
+                if let action {
+                    capturedKeys.insert(event.keyCode)
+                    lastTabKey = nil
+                    if !event.isARepeat { action() }
+                    return nil
+                }
             }
             if hostOption, !mapsKeys, let tab = Self.digitKeys[event.keyCode] {
                 capturedKeys.insert(event.keyCode)

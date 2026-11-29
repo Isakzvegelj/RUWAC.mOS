@@ -11,6 +11,7 @@ final class WorkspacePaneState {
     let transfers = FileTransfers()
     let desktop: RDPWorker?
     let savedEngine: LocalEngine?
+    let recipe: TerminalRecipe?
     var daemonLaunch: TerminalLaunch?
     var daemonIssue: String?
     private(set) var terminalEnded = false
@@ -20,8 +21,10 @@ final class WorkspacePaneState {
     @ObservationIgnored private var daemonStart: Task<Void, Never>?
     @ObservationIgnored private var terminalSurface: TerminalSurface?
 
-    init(session: String?, sessionSocket: String?, hasRemoteDesktop: Bool, savedEngine: LocalEngine? = nil) {
+    init(session: String?, sessionSocket: String?, hasRemoteDesktop: Bool, savedEngine: LocalEngine? = nil,
+         recipe: TerminalRecipe? = nil) {
         self.savedEngine = savedEngine
+        self.recipe = recipe
         self.session = session
         self.sessionSocket = sessionSocket
         desktop = hasRemoteDesktop ? RDPWorker() : nil
@@ -61,6 +64,9 @@ final class WorkspacePaneState {
         sessionSocket = created.socket
         session = created.session
         daemonLaunch = created.launch
+        if let recipe, case .agent = recipe {
+            AgentSessionHistory().remember(.init(session: created.session, socket: created.socket, recipe: recipe))
+        }
     }
 
     func startDaemonTerminal(title: String, command: TerminalLaunch) {
@@ -138,7 +144,7 @@ final class WorkspaceTab: Identifiable {
         let remote: Bool
         if case .remoteDesktop = content { remote = true } else { remote = false }
         state = WorkspacePaneState(session: session, sessionSocket: sessionSocket, hasRemoteDesktop: remote,
-                                   savedEngine: savedEngine)
+                                   savedEngine: savedEngine, recipe: terminalRecipe)
         state.fileDirectory = directory
     }
 

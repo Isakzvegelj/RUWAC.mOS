@@ -8,6 +8,7 @@ private enum WorkspaceTabPreference {
 }
 
 private struct UpdatedEngineAction: FocusedValueKey { typealias Value = () -> Void }
+private struct AgentsMenuAction: FocusedValueKey { typealias Value = () -> Void }
 private struct MachineLibraryAction: FocusedValueKey { typealias Value = () -> Void }
 private struct SelectWorkspaceAction: FocusedValueKey { typealias Value = (Int) -> Void }
 private struct SaveWorkspaceAction: FocusedValueKey { typealias Value = () -> Void }
@@ -17,6 +18,11 @@ extension FocusedValues {
     fileprivate var openUpdatedEngine: (() -> Void)? {
         get { self[UpdatedEngineAction.self] }
         set { self[UpdatedEngineAction.self] = newValue }
+    }
+
+    fileprivate var openWorkspaceAgents: (() -> Void)? {
+        get { self[AgentsMenuAction.self] }
+        set { self[AgentsMenuAction.self] = newValue }
     }
 
     fileprivate var openMachineLibrary: (() -> Void)? {
@@ -45,6 +51,7 @@ struct WorkspaceCommands: Commands {
     @AppStorage(WorkspaceTabPreference.twoRows) private var twoTabRows = false
     @FocusedValue(\.openUpdatedEngine) private var openUpdatedEngine
     @FocusedValue(\.openMachineLibrary) private var openMachines
+    @FocusedValue(\.openWorkspaceAgents) private var openAgents
     @FocusedValue(\.selectWorkspace) private var select
     @FocusedValue(\.saveWorkspace) private var saveWorkspace
     @FocusedValue(\.restoreWorkspace) private var restoreWorkspace
@@ -53,6 +60,8 @@ struct WorkspaceCommands: Commands {
         CommandMenu("Machines") {
             Button("Show Machines") { openMachines?() }
                 .disabled(openMachines == nil)
+            Button("Show Agents") { openAgents?() }
+                .disabled(openAgents == nil)
         }
         CommandMenu("Workspace") {
             Button("Open Updated Engine") { openUpdatedEngine?() }
@@ -98,6 +107,7 @@ struct MachinesWindow: View {
     @State private var workspace: WorkspaceInventory
     private let windows: WorkspaceWindows
     @State private var showMachines = false
+    @State private var showAgents = false
     @State private var mapsKeys = false
     @State private var showTabHints = false
     @State private var issue: String?
@@ -166,13 +176,15 @@ struct MachinesWindow: View {
         }
         .frame(minWidth: 660, minHeight: 410)
         .background {
-            WorkspaceShortcutMonitor(openMachines: { showMachines = true }, selectTab: selectTab,
+            WorkspaceShortcutMonitor(openMachines: { showMachines = true }, openAgents: { showAgents = true },
+                                     selectTab: selectTab,
                                      tabCount: rootLayouts.count, mapsKeys: $mapsKeys, showHints: $showTabHints)
                 .frame(width: 0, height: 0)
             WorkspaceWindowRegistration(workspace: workspace, windows: windows).frame(width: 0, height: 0)
         }
         .focusedSceneValue(\.openUpdatedEngine, updatedEngineAction)
         .focusedSceneValue(\.openMachineLibrary) { showMachines = true }
+        .focusedSceneValue(\.openWorkspaceAgents) { showAgents = true }
         .focusedSceneValue(\.selectWorkspace, selectTab)
         .focusedSceneValue(\.saveWorkspace) { workspaceName = ""; saveWorkspace = true }
         .focusedSceneValue(\.restoreWorkspace) { restoreWorkspace = true }
@@ -201,6 +213,20 @@ struct MachinesWindow: View {
         .onChange(of: splitLayouts) { _, _ in saveCheckpoint() }
         .sheet(isPresented: $showMachines) {
             MachineLibrary(machines: machines, resolver: resolver, openMachineIDs: { openMachineIDs }, launch: launch)
+        }
+        .sheet(isPresented: $showAgents) {
+            WorkspaceAgents(machines: resolver.effectiveMachines, history: AgentSessionHistory(preferences: windows.preferences),
+                            open: openAgentSession, launch: { provider, selected in
+                showAgents = false
+                guard let current = machines.first(where: { $0.id == selected.id }) else {
+                    issue = "This machine is no longer available."
+                    return
+                }
+                launch(.agent(provider), machine: current)
+            }, manageMachines: {
+                showAgents = false
+                showMachines = true
+            })
         }
         .sheet(isPresented: $restoreWorkspace) {
             SavedWorkspacePicker(workspaces: savedWorkspaces, open: openSavedWorkspace)
@@ -235,6 +261,9 @@ struct MachinesWindow: View {
         HStack(spacing: 6) {
             Button("Machines", systemImage: "server.rack") { showMachines = true }
                 .help("Show Machines (Option-M)")
+            Button("Agents", systemImage: "sparkle") { showAgents = true }
+                .labelStyle(.iconOnly)
+                .help("Show Agents (Option-A)")
             Divider().frame(height: 20)
             VStack(spacing: compactTabs ? 2 : 3) {
                 let roots = rootLayouts
@@ -451,6 +480,25 @@ struct MachinesWindow: View {
         let remaining = prior.tabIDs.filter { $0 != tab }
         let replacements = Dictionary(uniqueKeysWithValues: remaining.map { ($0, $0) })
         if let layout = prior.replacingTabs(replacements), remaining.count > 1 { splitLayouts.append(layout) }
+    }
+
+    private func openAgentSession(_ match: AgentSessionHistory.Match, engine: LocalEngine) {
+        showAgents = false
+        let entry = match.entry
+        for inventory in windows.inventories {
+            if let existing = inventory.tabs.first(where: {
+                $0.state.session == entry.session && $0.state.sessionSocket == entry.socket
+            }) {
+                inventory.selected = existing.id
+                windows.show(inventory)
+                return
+            }
+        }
+        let launch = engine.launch(["attach", "--session", entry.session], socket: entry.socket, keepEnded: true)
+        append(WorkspaceTab(title: match.session.name, icon: "terminal", content: .terminal(launch),
+                            session: entry.session, sessionSocket: entry.socket, terminalRecipe: entry.recipe,
+                            restoredLaunch: { try entry.recipe.launch(using: MachineLibraryStore().effectiveMachines()) },
+                            savedEngine: match.session.isDormant ? engine : nil))
     }
 
     private func launch(_ action: MachineLibrary.Action, machine raw: Machine) {

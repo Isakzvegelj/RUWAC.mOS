@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## 0.4.92m7
+
+- Add the Option-A Agents picker for saved hosts and previously launched agent sessions.
+- Add terminal font, size, line-spacing, and Fedora color scheme settings.
+
 ## 0.4.92m6
 
 Mac source preview based on Fedora RUWAC 0.4.92, Apple build 28.

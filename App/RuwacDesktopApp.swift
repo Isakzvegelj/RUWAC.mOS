@@ -10,6 +10,7 @@ struct RuwacDesktopApp: App {
         WindowGroup { WorkspaceScene() }
             .defaultSize(width: 1120, height: 720)
             .commands { WorkspaceCommands() }
+        Settings { TerminalAppearanceSettings() }
     }
 }
 
@@ -475,6 +476,11 @@ private struct PaneDetail: View {
 
 struct LiveTerminal: NSViewRepresentable {
     @Environment(\.workspaceSelection) private var workspaceSelection
+    @AppStorage(TerminalAppearance.fontKey) private var family = ""
+    @AppStorage(TerminalAppearance.sizeKey) private var size = TerminalAppearance.defaultSize
+    @AppStorage(TerminalAppearance.spacingKey) private var spacing = 100
+    @AppStorage(TerminalAppearance.paletteKey) private var palette = TerminalAppearance.Palette.standard
+    @AppStorage(TerminalAppearance.vividKey) private var vivid = true
     let launch: TerminalLaunch
     var active = true
     var retained: (() -> TerminalSurface)?
@@ -489,6 +495,7 @@ struct LiveTerminal: NSViewRepresentable {
             mount.attach(retained?() ?? TerminalSurface(launch: launch, sizingControl: sizingControl), owned: retained == nil)
         }
         if let view = mount.surface?.view, view.superview === mount {
+            view.applyAppearance(family: family, size: size, spacing: spacing, palette: palette, vivid: vivid)
             view.workspaceSelection = workspaceSelection
             view.draftDestination = draftDestination
             view.fileLinksAllowed = active && allowsFileLinks && !launch.isSSH

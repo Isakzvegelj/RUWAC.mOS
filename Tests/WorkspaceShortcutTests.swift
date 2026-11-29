@@ -23,10 +23,12 @@ struct WorkspaceShortcutTests {
         var modes: [Bool] = []
         var hints: [Bool] = []
         var machineOpens = 0
+        var agentOpens = 0
         shortcut.selectTab = { picks.append($0) }
         shortcut.modeChanged = { modes.append($0) }
         shortcut.hintsChanged = { hints.append($0) }
         shortcut.openMachines = { machineOpens += 1 }
+        shortcut.openAgents = { agentOpens += 1 }
 
         let left = NSEvent.ModifierFlags(rawValue: NSEvent.ModifierFlags.option.rawValue | WorkspaceShortcutView.leftOptionMask)
         let right = NSEvent.ModifierFlags(rawValue: NSEvent.ModifierFlags.option.rawValue | WorkspaceShortcutView.rightOptionMask)
@@ -55,6 +57,13 @@ struct WorkspaceShortcutTests {
         #expect(try route(.keyDown, 46, left, 3.35, text: "m") == nil)
         #expect(try route(.keyUp, 46, left, 3.4, text: "m") == nil)
         #expect(machineOpens == 1 && picks == [0, 10])
+
+        #expect(try route(.keyDown, 0, left, 3.5, text: "a") == nil)
+        #expect(try route(.keyDown, 0, left, 3.6, text: "a", repeatKey: true) == nil)
+        #expect(try route(.keyUp, 0, left, 3.7, text: "a") == nil)
+        #expect(try route(.keyDown, 0, right, 3.8, text: "a") != nil)
+        #expect(try route(.keyUp, 0, right, 3.9, text: "a") != nil)
+        #expect(agentOpens == 1)
 
         #expect(try route(.flagsChanged, 61, right, 4) == nil)
         #expect(try route(.keyDown, 19, right, 4.1, text: "2") != nil)

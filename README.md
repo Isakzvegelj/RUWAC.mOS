@@ -1,6 +1,6 @@
 # RUWAC.mOS
 
-RUWAC for macOS uses the Fedora terminal engine, Remote Desktop transport and durable file-transfer workflows with a native Mac interface. The transfer port follows the Fedora 0.4.87 reference. The Mac port identifier is 0.4.92m6. Apple bundle fields carry the numeric upstream version and a monotonic build number.
+RUWAC for macOS uses the Fedora terminal engine, Remote Desktop transport and durable file-transfer workflows with a native Mac interface. The transfer port follows the Fedora 0.4.87 reference. The Mac port identifier is 0.4.92m7. Apple bundle fields carry the numeric upstream version and a monotonic build number.
 
 Press **Option-M** to open Machines. Save SSH and Remote Desktop endpoints independently on one machine. Search by name, group, endpoint or tag, filter favorites and recent connections, and preview Remmina metadata before importing. Existing Mac SSH bookmarks retain their identities.
 
@@ -15,6 +15,8 @@ To migrate several passwords, select multiple files or a folder in **Import Remm
 - Use Split and Views to combine terminal, RDP and machine workspace views side by side or above and below. Drag a divider to resize the views or separate them back into tabs.
 - Drag a tab onto another RUWAC window to move it there, or drag it outside its window to detach it. The tab menu offers the same actions. Split and Views also lets you move one focused view.
 - Save a named workspace from the Workspace menu. In the saved workspace picker, open missing tabs, restore the saved layout, or open it in a new window and continue any matching live terminal, Files and RDP views there. On launch, RUWAC reopens the main and detached windows. Saved remote workspaces, Files and RDP tabs that need a new connection wait for you to connect.
+- Press **Option-A** to open Agents, launch an enabled provider on a saved SSH host, or reopen a previously launched agent session.
+- Open **RUWAC → Settings** to change the terminal font, size, line spacing, or color scheme while sessions are running.
 - Launch configured Codex, Claude Code or Kimi commands over SSH. Choose RUWAC, Screen, tmux or a direct session. An opt-in bootstrap installs a missing provider for the remote user when a new process needs it. Provider authentication happens in its own terminal.
 - Use **Install / Update Remote RUWAC CLI…** in Machines to open the installer on a saved Linux host. The agent settings also offer an opt-in update check before launching a persistent RUWAC agent. Fedora's package route may prompt for sudo.
 - Configure a separate SSH identity, known hosts file or jump host. macOS OpenSSH can remember the identity passphrase in Keychain after an interactive connection. A server password uses a separate Keychain entry scoped to the endpoint.
