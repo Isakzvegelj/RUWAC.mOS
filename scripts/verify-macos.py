@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Build and verify one committed Mac source snapshot and emit artifact receipts."""
 import argparse
+from collections import deque
 from contextlib import contextmanager, ExitStack
 from datetime import datetime, timezone
 import hashlib
@@ -73,6 +74,10 @@ def verify(args):
             result = subprocess.run(command, cwd=cwd, env=environment, stdout=stream,
                                     stderr=subprocess.STDOUT, timeout=timeout)
         if result.returncode:
+            if args.show_failures:
+                print(f"Last lines of {log.name}:", flush=True)
+                with log.open(encoding="utf-8", errors="replace") as stream:
+                    print("".join(deque(stream, maxlen=100)), flush=True)
             raise RuntimeError(f"{name} failed with exit status {result.returncode}. See {log.name}.")
         completed.append({"check": name, "seconds": round(time.monotonic() - started, 3)})
         logs.append(log)
@@ -272,6 +277,8 @@ if __name__ == "__main__":
     parser.add_argument("output", type=Path)
     parser.add_argument("--universal", action="store_true")
     parser.add_argument("--lint", action="store_true", help="Run the native Clippy checks as well.")
+    parser.add_argument("--show-failures", action="store_true",
+                        help="Print a short failing check log in controlled CI environments.")
     parser.add_argument("--expect-arch", choices=["arm64", "x86_64"])
     parser.add_argument("--swift-packages", type=lambda value: Path(value).resolve())
     parser.add_argument("--older-engine", type=lambda value: Path(value).resolve())

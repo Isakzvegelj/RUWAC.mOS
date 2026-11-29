@@ -72,7 +72,7 @@ jobs:
       - name: Run native verification
         env:
           EXPECTED_ARCH: ${{ matrix.architecture }}
-        run: python3 -B scripts/verify-macos.py "$RUNNER_TEMP/verification" --expect-arch "$EXPECTED_ARCH" --lint
+        run: python3 -B scripts/verify-macos.py "$RUNNER_TEMP/verification" --expect-arch "$EXPECTED_ARCH" --lint --show-failures
       - name: Upload the verification receipt
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
