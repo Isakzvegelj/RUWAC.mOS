@@ -52,10 +52,13 @@ jobs:
         include:
           - architecture: arm64
             runner: macos-26
+            timeout: 50
           - architecture: x86_64
             runner: macos-26-intel
+            # Cold Intel builds reached Xcode tests at minute 36 in CI.
+            timeout: 90
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 50
+    timeout-minutes: ${{ matrix.timeout }}
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
         with:
