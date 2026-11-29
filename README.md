@@ -39,14 +39,16 @@ Live SSH, Remote Desktop and web acceptance still need a disposable endpoint.
 
 ## Distribution
 
-The Homebrew install path is a cask pointing at a versioned, notarized
-`RUWAC.app` archive over HTTPS. A GitHub repository can host both the release
-artifact and the tap. Once a notarized release and its cask are published, use:
+Install RUWAC on macOS Sonoma or later using Homebrew:
 
 ```sh
 brew tap w3fans/ruwac https://github.com/w3fans/RUWAC.mOS.git
+brew trust --cask w3fans/ruwac/ruwac
 brew install --cask w3fans/ruwac/ruwac
 ```
+
+On Homebrew versions without `brew trust`, skip that command. The signed and
+notarized app is also available from the [GitHub releases page](https://github.com/w3fans/RUWAC.mOS/releases).
 
 Build a Release app signed with Developer ID Application, notarize it, then
 staple its ticket. `bash Distribution/package-app.sh <app> <output>
