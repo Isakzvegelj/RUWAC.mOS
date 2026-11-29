@@ -1,0 +1,276 @@
+{
+  "revision": "mac-acceptance-1",
+  "features": [
+    {
+      "id": "C01",
+      "capability": "Literal CLI bytes and separate Enter",
+      "platforms": [
+        "primary",
+        "macOS"
+      ],
+      "status": "fixture-verified",
+      "tests": [
+        "Tests/Fixtures/protocol.py"
+      ]
+    },
+    {
+      "id": "C02",
+      "capability": "Startup injection race acceptance",
+      "platforms": [
+        "primary",
+        "macOS"
+      ],
+      "status": "pending-host-baseline",
+      "tests": []
+    },
+    {
+      "id": "C03",
+      "capability": "Stable pane identity and independent focus",
+      "platforms": [
+        "primary",
+        "macOS"
+      ],
+      "status": "partial",
+      "tests": [
+        "Tests/WorkspaceInventoryTests.swift"
+      ]
+    },
+    {
+      "id": "C04",
+      "capability": "Idempotency and concurrent writes",
+      "platforms": [
+        "primary",
+        "macOS"
+      ],
+      "status": "partial",
+      "tests": [
+        "Tests/Fixtures/protocol.py"
+      ]
+    },
+    {
+      "id": "C05",
+      "capability": "Mouse and bracketed paste routing",
+      "platforms": [
+        "primary",
+        "macOS"
+      ],
+      "status": "partial",
+      "tests": [
+        "Tests/WorkspaceShortcutTests.swift"
+      ]
+    },
+    {
+      "id": "C06",
+      "capability": "PTY survives detach/crash",
+      "platforms": [
+        "primary",
+        "macOS"
+      ],
+      "status": "partial",
+      "tests": [
+        "NativeEngine/tests/macos-session.py"
+      ]
+    },
+    {
+      "id": "C07",
+      "capability": "Private socket and bounded protocol frames",
+      "platforms": [
+        "primary",
+        "macOS"
+      ],
+      "status": "partial",
+      "tests": [
+        "Tests/Fixtures/protocol.py"
+      ]
+    },
+    {
+      "id": "C08",
+      "capability": "Events and capture wait",
+      "platforms": [
+        "primary",
+        "macOS"
+      ],
+      "status": "partial",
+      "tests": [
+        "Tests/Fixtures/protocol.py"
+      ]
+    },
+    {
+      "id": "C09",
+      "capability": "Private exact PNG staging and delivery",
+      "platforms": [
+        "primary",
+        "macOS"
+      ],
+      "status": "fixture-verified",
+      "tests": [
+        "Tests/DraftImageTests.swift"
+      ]
+    },
+    {
+      "id": "C10",
+      "capability": "Clean shutdown with no reader",
+      "platforms": [
+        "primary",
+        "macOS"
+      ],
+      "status": "pending-host-baseline",
+      "tests": []
+    },
+    {
+      "id": "C11",
+      "capability": "Screen-style prefix routing",
+      "platforms": [
+        "primary",
+        "macOS"
+      ],
+      "status": "partial",
+      "tests": [
+        "NativeEngine/tests/macos-session.py"
+      ]
+    },
+    {
+      "id": "MAC-SSH",
+      "capability": "Verified SSH routes and explicit public-key authorization",
+      "platforms": [
+        "macOS"
+      ],
+      "status": "fixture-verified",
+      "tests": [
+        "Tests/SSHKeyAccessTests.swift",
+        "Tests/SSHKeyAuthorizationTests.swift",
+        "Tests/SSHHostShortcutsTests.swift"
+      ]
+    },
+    {
+      "id": "MAC-FILES",
+      "capability": "SFTP resume, staged rsync and interruption recovery",
+      "platforms": [
+        "macOS"
+      ],
+      "status": "fixture-verified",
+      "tests": [
+        "NativeFiles/tests/loopback.py"
+      ]
+    },
+    {
+      "id": "MAC-RDP",
+      "capability": "Native RDP TLS, NLA, framebuffer and text/PNG clipboard",
+      "platforms": [
+        "macOS"
+      ],
+      "status": "fixture-verified",
+      "tests": [
+        "NativeRDP/tests/loopback.py"
+      ]
+    },
+    {
+      "id": "MAC-WINDOWS",
+      "capability": "Live terminal, RDP and Files move across windows",
+      "platforms": [
+        "macOS"
+      ],
+      "status": "fixture-verified",
+      "tests": [
+        "Tests/WorkspaceInventoryTests.swift",
+        "Tests/WorkspaceAPITests.swift"
+      ]
+    },
+    {
+      "id": "MAC-KEYBOARD",
+      "capability": "macOS Option shortcuts and terminal input",
+      "platforms": [
+        "macOS"
+      ],
+      "status": "fixture-verified",
+      "tests": [
+        "Tests/WorkspaceShortcutTests.swift"
+      ]
+    },
+    {
+      "id": "MAC-AGENTS",
+      "capability": "Agent menu plus persistent launch and opt-in installer selection",
+      "platforms": [
+        "macOS"
+      ],
+      "status": "provider-install-simulation",
+      "tests": [
+        "Tests/AgentsAndAppearanceTests.swift",
+        "Tests/provider-launch-fixture.py"
+      ]
+    },
+    {
+      "id": "MAC-GNOME",
+      "capability": "GNOME login and selection routing",
+      "platforms": [
+        "macOS"
+      ],
+      "status": "fixture-verified",
+      "tests": [
+        "Tests/PrimaryRelayTests.swift",
+        "Tests/WorkspaceInventoryTests.swift"
+      ]
+    },
+    {
+      "id": "MAC-RETINA",
+      "capability": "Terminal coordinates on native backing scale; physical 1\u00d7 and 2\u00d7 displays",
+      "platforms": [
+        "macOS"
+      ],
+      "status": "partial",
+      "tests": [
+        "Tests/TerminalLinksTests.swift"
+      ]
+    },
+    {
+      "id": "MAC-FINDER",
+      "capability": "Finder handoff for local files and platform-owned file dialogs",
+      "platforms": [
+        "macOS"
+      ],
+      "status": "external-handoff-pending",
+      "tests": [
+        "Tests/TerminalLinksTests.swift"
+      ]
+    },
+    {
+      "id": "MAC-ACCESSIBILITY",
+      "capability": "VoiceOver navigation and native dialog focus",
+      "platforms": [
+        "macOS"
+      ],
+      "status": "pending-host-baseline",
+      "tests": []
+    },
+    {
+      "id": "MAC-PRINTING",
+      "capability": "Native printing",
+      "platforms": [
+        "macOS"
+      ],
+      "status": "not-applicable",
+      "tests": []
+    },
+    {
+      "id": "MAC-INSTALL",
+      "capability": "Development archive integrity; signed install and Homebrew remain distinct",
+      "platforms": [
+        "macOS"
+      ],
+      "status": "partial",
+      "tests": [
+        "scripts/verify-macos.py",
+        "Distribution/package-app.sh"
+      ]
+    },
+    {
+      "id": "MAC-REAL-HOST",
+      "capability": "External RDP and real provider installation",
+      "platforms": [
+        "macOS"
+      ],
+      "status": "authorization-and-host-dependent",
+      "tests": []
+    }
+  ]
+}

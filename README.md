@@ -64,6 +64,8 @@ Choose **Authorize Selection Connection** under **Display Actions** and approve 
 
 ## Build
 
+The [contribution guide](CONTRIBUTING.md) describes reproducible verification and the exact-source and exact-artifact receipts.
+
 Use a dedicated Mac build directory with Xcode, XcodeGen, the Xcode Metal Toolchain, and Rust with the Apple silicon and Intel macOS targets. SwiftTerm 1.18.0 and the Rust dependencies are locked. The app contains native terminal, RDP and transfer helpers.
 
 Build and package the helpers, then provide their directory to Xcode.

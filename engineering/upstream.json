@@ -1,0 +1,26 @@
+{
+  "repository": "https://github.com/w3fans/RUWAC",
+  "product_version": "0.4.92",
+  "commit": "3e613c89d98e7c017543449abb3e717b51e7ac88",
+  "contract_revision": "mac-acceptance-1",
+  "contracts": {
+    "CONTRIBUTING.md": "46829215a886844c7e2de35a52056e7611c6596699376c3c5ae0d82611d3df22",
+    "SECURITY.md": "9534eaeb66fd1e678f8c368f543ff27810f1b8d4b128e737dafb10948aaee5c1",
+    "architecture/01-ARCHITECTURE.md": "a03b0f76b6dd7e62760077ae70ef2720e4cd33c35a46a7e0704ae02489d852b2",
+    "architecture/02-PROTOCOL-V0.md": "7b10e58352037633330c79784a777d84fca0e386ea89c9fdff71237e0dc1a1be",
+    "architecture/03-ACCEPTANCE-MATRIX.md": "c05aaad97b1791eea0af1671cee6e0911334f90761bcfc206d9a2e2f0a571be9",
+    "spec/RUWAC_FILES.md": "0e13d7f161ed67c4593435f65d7d48b58bcc161732faa352126fc78e432597bf",
+    ".github/workflows/quality.yml": "00be56fa6a5d09bdef5a52b1ae53dff784bd6a9f6f4c2811f17221454219f618"
+  },
+  "fixtures": {
+    "Tests/Fixtures/primary/receiver.py": {
+      "upstream_path": "ruwac/tests/fixtures/receiver.py",
+      "sha256": "7ed86ac0bc02a8d9211d153246f8d35924eb8284ce2cba79cc934f678eba635d"
+    }
+  },
+  "adaptations": {
+    "scripts/privacy-check.py": "Normalize the repository path before comparing the location of an owner-only policy on macOS.",
+    "scripts/test-privacy-check.py": "Unchanged primary synthetic privacy tests.",
+    "scripts/gitleaks.toml": "Unchanged primary scanner configuration."
+  }
+}

@@ -1,0 +1,282 @@
+#!/usr/bin/env python3
+"""Build and verify one committed Mac source snapshot and emit artifact receipts."""
+import argparse
+from contextlib import contextmanager, ExitStack
+from datetime import datetime, timezone
+import hashlib
+import json
+import os
+from pathlib import Path
+import platform
+import plistlib
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def read(*command, cwd=ROOT):
+    return subprocess.check_output(command, cwd=cwd, text=True).strip()
+
+
+def hash_file(path):
+    with path.open("rb") as stream:
+        result = hashlib.sha256()
+        for data in iter(lambda: stream.read(1024 * 1024), b""):
+            result.update(data)
+    return result.hexdigest()
+
+
+def verify(args):
+    os.umask(0o077)
+    output = args.output.resolve()
+    if output.is_relative_to(ROOT):
+        raise ValueError("Use a fresh evidence directory outside the source checkout.")
+    output.mkdir(mode=0o700, parents=True, exist_ok=False)
+    source = output / "source"
+    source.mkdir()
+    commit = read("git", "rev-parse", "HEAD")
+    tree = read("git", "rev-parse", "HEAD^{tree}")
+    snapshot = output / "source.tar"
+    with snapshot.open("wb") as stream:
+        subprocess.run(["git", "archive", commit], cwd=ROOT, stdout=stream, check=True)
+    subprocess.run(["/usr/bin/tar", "-xf", snapshot, "-C", source], check=True)
+
+    arch = platform.machine()
+    rust_host = next(line.split(": ", 1)[1] for line in read("rustc", "-vV").splitlines() if line.startswith("host: "))
+    if (arch, rust_host) not in {("arm64", "aarch64-apple-darwin"), ("x86_64", "x86_64-apple-darwin")}:
+        raise ValueError("The Rust compiler must target the executing Mac architecture.")
+    if args.expect_arch and args.expect_arch != arch:
+        raise ValueError("This job is running on the wrong architecture.")
+    translated = subprocess.run(["sysctl", "-in", "sysctl.proc_translated"], capture_output=True, text=True)
+    if translated.stdout.strip() == "1":
+        raise ValueError("Run verification using a native shell, outside Rosetta.")
+
+    # The standard macOS user temp path can exceed sockaddr_un.sun_path.
+    env = {**os.environ, "MACOSX_DEPLOYMENT_TARGET": "14.0", "PYTHONDONTWRITEBYTECODE": "1",
+           "TMPDIR": "/private/tmp"}
+    env.setdefault("CARGO_TARGET_DIR", str(output / "rust-target"))
+    if not Path(env["CARGO_TARGET_DIR"]).is_absolute():
+        raise ValueError("CARGO_TARGET_DIR must be absolute.")
+    logs = []
+    completed = []
+
+    def run(name, command, *, environment=env, timeout=900, cwd=source):
+        log = output / (name + ".log")
+        print(f"Running {name}", flush=True)
+        started = time.monotonic()
+        with log.open("wb") as stream:
+            result = subprocess.run(command, cwd=cwd, env=environment, stdout=stream,
+                                    stderr=subprocess.STDOUT, timeout=timeout)
+        if result.returncode:
+            raise RuntimeError(f"{name} failed with exit status {result.returncode}. See {log.name}.")
+        completed.append({"check": name, "seconds": round(time.monotonic() - started, 3)})
+        logs.append(log)
+        return log
+
+    def python(name, target, *options, environment=env):
+        return run(name, [sys.executable, "-B", str(source / target), *map(str, options)], environment=environment)
+
+    python("inventory", "scripts/public-files.py", "--check")
+    python("privacy-tests", "scripts/test-privacy-check.py")
+
+    dependency_log = run("headless-dependencies", ["cargo", "tree", "--locked", "-e", "normal", "-p", "ruwac-cli",
+                                                   "--manifest-path", "NativeEngine/Cargo.toml"])
+    if re.search(r"\b(?:ironrdp\S*|gtk4?\S*|swiftterm|vte4)\s+v[0-9]", dependency_log.read_text(), re.I):
+        raise RuntimeError("Native desktop dependency entered the headless engine graph.")
+
+    for group, manifest in (("engine", "NativeEngine/Cargo.toml"), ("files", "NativeFiles/Cargo.toml"),
+                            ("rdp", "NativeRDP/Cargo.toml")):
+        command = ["cargo", "test", "--locked", "--manifest-path", manifest]
+        if group == "engine":
+            command.append("--workspace")
+        if args.lint:
+            lint = ["cargo", "clippy", "--locked", "--all-targets", "--manifest-path", manifest]
+            if group == "engine":
+                lint.append("--workspace")
+            run(group + "-lint", lint, timeout=1800)
+        run(group + "-tests", command, timeout=1800)
+    recovery_log = run("files-test-executable", ["cargo", "test", "--locked", "--no-run", "--message-format=json",
+                                                 "--manifest-path", "NativeFiles/Cargo.toml"])
+    executables = []
+    for row in recovery_log.read_text().splitlines():
+        if row.startswith("{"):
+            data = json.loads(row)
+            if data.get("reason") == "compiler-artifact" and data.get("profile", {}).get("test") and data.get("executable"):
+                executables.append(data["executable"])
+    if len(executables) != 1:
+        raise RuntimeError("Expected exactly one Files recovery test executable.")
+
+    helpers = output / "helpers"
+    mode = "--universal" if args.universal else "--native"
+    run("helpers", ["bash", "Distribution/build-native-helpers.sh", str(helpers), mode], timeout=2400)
+    fixture_log = run("rdp-peer", ["bash", "NativeRDP/tests/build-loopback-fixture.sh", str(output)], timeout=1800)
+    rdp_peer = Path(fixture_log.read_text().splitlines()[-1])
+    if not rdp_peer.is_file() or not rdp_peer.is_relative_to(output):
+        raise RuntimeError("Invalid RDP fixture executable.")
+
+    run("project", ["xcodegen", "generate"])
+    swiftpm = source / "RUWACMac.xcodeproj/project.xcworkspace/xcshareddata/swiftpm"
+    swiftpm.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(source / "Package.resolved", swiftpm / "Package.resolved")
+    xcode = ["xcodebuild", "-project", "RUWACMac.xcodeproj", "-scheme", "RUWACMac",
+             "-clonedSourcePackagesDirPath", str(args.swift_packages or output / "swift-packages"),
+             "-onlyUsePackageVersionsFromResolvedFile", "-disableAutomaticPackageResolution",
+             f"RUWAC_NATIVE_HELPERS_DIR={helpers}"]
+
+    with tempfile.TemporaryDirectory(prefix="rwci-", dir="/private/tmp") as local:
+        config = Path(local)
+        results = output / "app.xcresult"
+        with ExitStack() as resources:
+            rdp = config / "rdp"
+            rdp.mkdir()
+            with (rdp / "cert.cnf").open("w") as stream:
+                stream.write("[req]\ndistinguished_name=dn\nx509_extensions=test\nprompt=no\n"
+                             "[dn]\nCN=RUWAC fixture\n[test]\nbasicConstraints=critical,CA:false\n"
+                             "subjectAltName=IP:127.0.0.1\nkeyUsage=digitalSignature,keyEncipherment\nextendedKeyUsage=serverAuth\n")
+            run("fixture-certificate", ["openssl", "req", "-x509", "-newkey", "rsa:2048", "-sha256", "-nodes",
+                                        "-days", "1", "-config", str(rdp / "cert.cnf"), "-keyout", str(rdp / "key.pem"),
+                                        "-out", str(rdp / "cert.pem")])
+            resources.enter_context(peer([str(rdp_peer), str(rdp)], rdp / "server-ready.json",
+                                          output / "rdp-app-fixture.log", {**env, "RUWAC_FIXTURE_FRAME_MARKERS": "1"}))
+            ssh = config / "ssh"
+            keys = config / "keys"
+            ssh.mkdir()
+            keys.mkdir()
+            resources.enter_context(peer([sys.executable, "-B", str(source / "Tests/Fixtures/workspace-endpoints.py"),
+                                          str(ssh), str(rdp)], ssh / "ready", output / "ssh-app-fixture.log", env))
+            resources.enter_context(peer([sys.executable, "-B", str(source / "Tests/ssh-key-authorization-fixture.py"),
+                                          str(keys)], keys / "ready", output / "key-fixture.log", env))
+            test_env = {**env, "TEST_RUNNER_RUWAC_WINDOW_FIXTURE_PLIST": str(ssh / "preferences.plist"),
+                        "TEST_RUNNER_RUWAC_WINDOW_FIXTURE_ACCEPTED": str(rdp / "accepted-marker-0.json"),
+                        "TEST_RUNNER_RUWAC_KEY_AUTHORIZATION_FIXTURE": str(keys),
+                        "TEST_RUNNER_RUWAC_SSH_JUMP_FIXTURE": "1", "TEST_RUNNER_RUWAC_REMMINA_CREDENTIAL_FIXTURE": "1"}
+            if args.older_engine:
+                test_env["TEST_RUNNER_RUWAC_OLDER_ENGINE"] = str(args.older_engine)
+            if args.previous_engine:
+                test_env["TEST_RUNNER_RUWAC_PREVIOUS_PORT_ENGINE"] = str(args.previous_engine)
+            native_log = run("app-tests", xcode + [
+                "test", "-destination", f"platform=macOS,arch={arch}", "-derivedDataPath", str(output / "debug"),
+                "-resultBundlePath", str(results), f"ARCHS={arch}", "ONLY_ACTIVE_ARCH=YES",
+                "PRODUCT_BUNDLE_IDENTIFIER=com.pzb.ruwac.mac.verify",
+            ], environment=test_env, timeout=1800)
+        tested = native_log.read_text(errors="replace")
+        for name in ("opensSavedLayoutWithTheSameAuthenticatedRDPAndFilesViews",
+                     "authorizesOnlyTheReviewedKeyThroughRealOpenSSH",
+                     "deliversOnlyTheConfirmedMousePairToTheAuthenticatedRDPServer"):
+            if not re.search(r"Test " + name + r"\([^\n]*\) passed", tested):
+                raise RuntimeError(f"Required fixture produced no passing test: {name}")
+
+    summary = json.loads(read("xcrun", "xcresulttool", "get", "test-results", "summary", "--path", str(results)))
+    app_tests = {field: summary[field] for field in ("passedTests", "failedTests", "skippedTests")}
+    if not app_tests["passedTests"] or app_tests["failedTests"]:
+        raise RuntimeError("Xcode recorded failed or missing application tests.")
+    tested_app = output / "debug/Build/Products/Debug/RUWAC.app"
+    tested_binaries = [tested_app / "Contents/MacOS/RUWAC", *sorted((tested_app / "Contents/Helpers").iterdir())]
+
+    arches = ["arm64", "x86_64"] if args.universal else [arch]
+    run("archive-build", xcode + ["build", "-configuration", "Release",
+        "-destination", "generic/platform=macOS", "-derivedDataPath", str(output / "release"),
+        "ARCHS=" + " ".join(arches), "ONLY_ACTIVE_ARCH=NO",
+        "PRODUCT_BUNDLE_IDENTIFIER=com.pzb.ruwac.mac.verify"], timeout=1800)
+    app = output / "release/Build/Products/Release/RUWAC.app"
+    binary_dir = app / "Contents/Helpers"
+    engine = binary_dir / "ruwac"
+    binaries = [app / "Contents/MacOS/RUWAC", *sorted(binary_dir.iterdir())]
+    if len(binaries) != 4:
+        raise RuntimeError("Expected one app executable and its three native helpers.")
+    for binary in binaries:
+        if set(read("/usr/bin/lipo", "-archs", str(binary)).split()) != set(arches):
+            raise RuntimeError(f"Wrong slices in {binary.name}.")
+    with (app / "Contents/Info.plist").open("rb") as stream:
+        metadata = plistlib.load(stream)
+    version = read(str(engine), "--port-version")
+    upstream = json.loads((source / "engineering/upstream.json").read_text())
+    if not re.fullmatch(re.escape(upstream["product_version"]) + r"m[1-9][0-9]*", version):
+        raise RuntimeError("Packaged engine and upstream version disagree.")
+    if (metadata["CFBundleShortVersionString"] != upstream["product_version"]
+            or not metadata["CFBundleDisplayName"].endswith(version)):
+        raise RuntimeError("Packaged application and engine version disagree.")
+
+    python("protocol-receiver", "Tests/Fixtures/protocol.py", engine)
+    python("terminal-pty", "NativeEngine/tests/macos-session.py", engine)
+    python("files-loopback", "NativeFiles/tests/loopback.py", binary_dir / "ruwac-macos-files", executables[0])
+    python("rdp-loopback", "NativeRDP/tests/loopback.py", binary_dir / "ruwac-macos-rdp", rdp_peer)
+    resources = app / "Contents/Resources/Resources"
+    python("providers-generated", "Tests/provider-launch-fixture.py",
+           resources / "PersistentAgent.py", resources / "ProviderBootstrap.py")
+    if args.previous_engine:
+        python("packaged-gui-coexistence", "NativeEngine/tests/macos-gui-cli.py", app, args.previous_engine)
+    run("development-archive", ["bash", "Distribution/package-app.sh", str(app), str(output / "archives")])
+    zip_file = next((output / "archives").glob("*.zip"))
+    unpacked = output / "archive-check"
+    unpacked.mkdir()
+    run("unpack-development-archive", ["/usr/bin/ditto", "-x", "-k", str(zip_file), str(unpacked)])
+    run("verify-development-archive", ["/usr/bin/codesign", "--verify", "--deep", "--strict", str(unpacked / "RUWAC.app")])
+    for binary in binaries:
+        if hash_file(unpacked / "RUWAC.app" / binary.relative_to(app)) != hash_file(binary):
+            raise RuntimeError("Archive changed an executable.")
+
+    receipt = {
+        "schema": 1, "source_commit": commit, "source_tree": tree, "source_archive_sha256": hash_file(snapshot),
+        "upstream_commit": upstream["commit"], "upstream_product_version": upstream["product_version"],
+        "contract_revision": upstream["contract_revision"], "mac_port_version": version,
+        "apple_marketing_version": metadata["CFBundleShortVersionString"], "apple_build": metadata["CFBundleVersion"],
+        "built_architectures": arches, "executed_architecture": arch, "macos": platform.mac_ver()[0],
+        "xcode": read("xcodebuild", "-version"), "rust": read("rustc", "--version"),
+        "fixture_profile": "generated local SSH, PTY and RDP; simulated provider installers",
+        "older_engine_tests_enabled": bool(args.older_engine), "previous_port_tests_enabled": bool(args.previous_engine),
+        "checks": completed, "app_tests": app_tests,
+        "debug_test_executables_sha256": {str(binary.relative_to(tested_app)): hash_file(binary)
+                                          for binary in tested_binaries},
+        "logs_sha256": {log.name: hash_file(log) for log in logs},
+        "archive": {"name": zip_file.name, "sha256": hash_file(zip_file), "kind": "development"},
+        "executables_sha256": {str(binary.relative_to(app)): hash_file(binary) for binary in binaries},
+        "created_utc": datetime.now(timezone.utc).isoformat(),
+    }
+    (output / "receipt.json").write_text(json.dumps(receipt, indent=2) + "\n")
+    print("Verified committed source and development archive; wrote receipt.json", flush=True)
+
+
+@contextmanager
+def peer(command, ready, log, env):
+    with log.open("wb") as stream:
+        process = subprocess.Popen(command, env=env, stdout=stream, stderr=stream)
+        try:
+            deadline = time.monotonic() + 15
+            while not ready.is_file():
+                if process.poll() is not None or time.monotonic() >= deadline:
+                    raise RuntimeError(f"Fixture unavailable. See {log.name}.")
+                time.sleep(0.05)
+            yield
+        finally:
+            if process.poll() is None:
+                # SSH fixtures clean up their server when a stop file appears.
+                if ready.name == "ready":
+                    (ready.parent / "stop").touch()
+                else:
+                    process.terminate()
+                try:
+                    process.wait(timeout=6)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.wait(timeout=3)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("output", type=Path)
+    parser.add_argument("--universal", action="store_true")
+    parser.add_argument("--lint", action="store_true", help="Run the native Clippy checks as well.")
+    parser.add_argument("--expect-arch", choices=["arm64", "x86_64"])
+    parser.add_argument("--swift-packages", type=lambda value: Path(value).resolve())
+    parser.add_argument("--older-engine", type=lambda value: Path(value).resolve())
+    parser.add_argument("--previous-engine", type=lambda value: Path(value).resolve())
+    try:
+        verify(parser.parse_args())
+    except (ValueError, RuntimeError, subprocess.SubprocessError, OSError) as error:
+        parser.exit(1, f"{error}\n")

@@ -9,7 +9,6 @@ RUWACMac.xcodeproj/
 *.mobileprovision
 .env
 .env.*
-/AGENTS.md
 /.agents/
 /.codex/
 /.claude/

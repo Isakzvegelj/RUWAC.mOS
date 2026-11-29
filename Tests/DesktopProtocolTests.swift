@@ -17,7 +17,7 @@ struct DesktopProtocolTests {
     }
 
     @Test func readsBothPolicyRowsAndUsesEngineSocketForTheExactWindow() async throws {
-        let socket = "/run/user/1000/ruwac/older's.sock"
+        let socket = "/tmp/generated-ruwac/older's.sock"
         let session = "session_" + String(repeating: "a", count: 32)
         let window = "window_" + String(repeating: "b", count: 32)
         let pane = "pane_" + String(repeating: "c", count: 32)
