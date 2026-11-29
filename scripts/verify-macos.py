@@ -59,7 +59,7 @@ def verify(args):
 
     # The standard macOS user temp path can exceed sockaddr_un.sun_path.
     env = {**os.environ, "MACOSX_DEPLOYMENT_TARGET": "14.0", "PYTHONDONTWRITEBYTECODE": "1",
-           "TMPDIR": "/private/tmp"}
+           "TMPDIR": "/private/tmp", "RUWAC_TEST_PYTHON": sys.executable}
     env.setdefault("CARGO_TARGET_DIR", str(output / "rust-target"))
     if not Path(env["CARGO_TARGET_DIR"]).is_absolute():
         raise ValueError("CARGO_TARGET_DIR must be absolute.")
@@ -88,6 +88,8 @@ def verify(args):
 
     python("inventory", "scripts/public-files.py", "--check")
     python("privacy-tests", "scripts/test-privacy-check.py")
+    # Use the initialized verifier interpreter for time-sensitive PTY children.
+    run("fixture-python", [sys.executable, "-B", "-c", "import os, signal; assert callable(os.fork)"])
 
     dependency_log = run("headless-dependencies", ["cargo", "tree", "--locked", "-e", "normal", "-p", "ruwac-cli",
                                                    "--manifest-path", "NativeEngine/Cargo.toml"])

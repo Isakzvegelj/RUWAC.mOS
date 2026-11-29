@@ -296,13 +296,17 @@ mod output_drain_tests {
     use super::*;
     use std::time::{Duration, Instant};
 
+    fn fixture_python() -> String {
+        std::env::var("RUWAC_TEST_PYTHON").unwrap_or_else(|_| "python3".into())
+    }
+
     #[test]
     fn drains_final_bytes_before_one_end_and_ignores_inherited_writer() {
         let (events, received) = mpsc::channel();
         let mut first = true;
         let pty = Pty::spawn(
             &[
-                "/usr/bin/python3".into(),
+                fixture_python(),
                 "-c".into(),
                 "import os,signal,time; signal.signal(signal.SIGHUP,signal.SIG_IGN); os.write(1,b'A'*4096); child=os.fork(); (time.sleep(3),os.write(1,b'LATE_BACKGROUND'),os._exit(0)) if child==0 else None; os.write(1,b'B'*4096+b'FINAL'); os._exit(0)".into(),
             ],
@@ -361,7 +365,7 @@ mod output_drain_tests {
     fn closing_standard_streams_waits_for_the_own_process_status() {
         let (events, received) = mpsc::channel();
         let pty = Pty::spawn(&[
-            "/usr/bin/python3".into(), "-c".into(),
+            fixture_python(), "-c".into(),
             "import os,time; os.close(0); os.close(1); os.close(2); time.sleep(.5); os._exit(7)".into(),
         ],24,80,move |data| {let _=events.send(data);}).unwrap();
         assert!(
@@ -389,7 +393,7 @@ mod output_drain_tests {
         for size in [1usize, 8191, 8192, 65537, 1024 * 1024] {
             let (events, received) = mpsc::channel();
             let pty=Pty::spawn(&[
-                "/usr/bin/python3".into(),"-c".into(),
+                fixture_python(),"-c".into(),
                 format!("import sys; sys.stdout.buffer.write(b'X'*{size}+b'FINAL'); sys.stdout.buffer.flush()"),
             ],24,80,move |data|{let _=events.send(data);}).unwrap();
             let mut data = Vec::new();
@@ -418,7 +422,7 @@ mod output_drain_tests {
         let (events, received) = mpsc::channel();
         let pty = Pty::spawn(
             &[
-                "/usr/bin/python3".into(),
+                fixture_python(),
                 "-c".into(),
                 r#"import os,signal
 signal.signal(signal.SIGHUP,signal.SIG_IGN)
@@ -460,7 +464,7 @@ except OSError:
     fn temporarily_closed_standard_streams_can_resume_output() {
         let (events, received) = mpsc::channel();
         let pty=Pty::spawn(&[
-            "/usr/bin/python3".into(),"-c".into(),
+            fixture_python(),"-c".into(),
             r#"import os, sys, time
 # Darwin can detach /dev/tty when the last slave descriptor closes.
 tty = os.ttyname(0) if sys.platform == 'darwin' else '/dev/tty'
