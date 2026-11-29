@@ -7,7 +7,11 @@ cask "ruwac" do
   desc "Manage remote RUWAC terminals and files"
   homepage "https://github.com/w3fans/RUWAC.mOS"
 
-  depends_on macos: ">= :sonoma"
+  if ::Version.new(::HOMEBREW_VERSION) >= ::Version.new("6.0.0")
+    depends_on macos: :sonoma
+  else
+    depends_on macos: ">= :sonoma"
+  end
 
   app "RUWAC.app"
 end
