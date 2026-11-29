@@ -299,10 +299,46 @@ final class WorkspaceTerminalView: LocalProcessTerminalView {
             menu.addItem(withTitle: "Attach PNG…", action: #selector(choosePNG(_:)), keyEquivalent: "").target = self
             menu.addItem(withTitle: "Attach Clipboard Image", action: #selector(attachClipboardImage(_:)), keyEquivalent: "").target = self
         }
+        if window != nil {
+            addSSHShortcuts(to: menu, from: MachineLibraryStore().effectiveMachines())
+        }
         return menu
     }
 
+    func addSSHShortcuts(to menu: NSMenu, from machines: [Machine]) {
+        let shortcuts = SSHHostShortcuts(machines)
+        menu.addItem(.separator())
+        menu.addItem(withTitle: "Add Terminal Machine…", action: #selector(addSSHHost(_:)), keyEquivalent: "").target = self
+        for (title, machines) in [("Recent SSH Connections", shortcuts.recent), ("Saved SSH Hosts", shortcuts.saved)]
+            where !machines.isEmpty {
+            let list = NSMenu(title: title)
+            for machine in machines {
+                let item = list.addItem(withTitle: machine.name, action: #selector(openSSHHost(_:)), keyEquivalent: "")
+                item.target = self
+                item.representedObject = machine
+                item.toolTip = machine.host
+            }
+            let parent = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+            menu.addItem(parent)
+            parent.submenu = list
+        }
+    }
+
+    @objc private func addSSHHost(_ sender: NSMenuItem) { postSSHShortcut(.add) }
+
+    @objc private func openSSHHost(_ sender: NSMenuItem) {
+        if let machine = sender.representedObject as? Machine { postSSHShortcut(.connect(machine)) }
+    }
+
+    private func postSSHShortcut(_ request: SSHHostShortcuts.Request) {
+        guard let window, window.attachedSheet == nil else { return }
+        NotificationCenter.default.post(name: SSHHostShortcuts.requested, object: window, userInfo: ["request": request])
+    }
+
     override func validateUserInterfaceItem(_ item: NSValidatedUserInterfaceItem) -> Bool {
+        if item.action == #selector(openSSHHost(_:)) || item.action == #selector(addSSHHost(_:)) {
+            return window != nil && window?.attachedSheet == nil
+        }
         if item.action == #selector(pasteSelection(_:)) { return canPasteSelection }
         if item.action == #selector(selectTerminalText(_:)) { return window?.attachedSheet == nil && window != nil }
         if item.action == #selector(choosePNG(_:)) { return draftDestination != nil && process.running && attachment == nil }

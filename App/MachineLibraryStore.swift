@@ -262,10 +262,24 @@ struct MachineLibraryStore {
         write(restored, groups: history.groups, history: History(rows: current, groups: groups, isRedo: !history.isRedo))
     }
 
-    func markUsed(_ id: Machine.ID, at time: Date = .now) {
+    func addQuickMachine(_ machine: Machine) throws {
+        try machine.validate()
+        var saved = false
+        try edit { rows in
+            guard rows.count < 1_000, !rows.contains(where: { $0.id == machine.id }) else {
+                throw DesktopError.failed("The Machines library could not add another profile.")
+            }
+            rows.append(machine)
+            saved = true
+        }
+        guard saved else { throw DesktopError.failed("The Machines library is unavailable.") }
+    }
+
+    func markUsed(_ id: Machine.ID, at time: Date = .now, usedSSH: Bool = false) {
         guard var rows = load(), let index = rows.firstIndex(where: { $0.id == id }) else { return }
         var profile = rows[index].profile
         profile.lastUsed = time
+        if usedSSH { profile.lastSSHUsed = time }
         rows[index].details = profile
         write(rows)
     }
@@ -290,6 +304,7 @@ struct MachineLibraryStore {
             guard let live = current.first(where: { $0.id == row.id }) else { return row }
             var profile = row.profile
             profile.lastUsed = live.profile.lastUsed
+            profile.lastSSHUsed = live.profile.lastSSHUsed
             if sameRDPEndpoint(profile.rdp, live.profile.rdp) {
                 profile.rdp.trust = live.profile.rdp.trust
                 profile.rdp.useSystemTrust = live.profile.rdp.useSystemTrust

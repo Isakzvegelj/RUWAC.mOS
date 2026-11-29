@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## 0.4.92m8
+
+- Open recent or saved SSH hosts from terminal and new-terminal context menus.
+- Add a terminal or agent machine from an OpenSSH alias, with separate Save and Save & Connect actions.
+
 ## 0.4.92m7
 
 - Add the Option-A Agents picker for saved hosts and previously launched agent sessions.

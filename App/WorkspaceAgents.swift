@@ -54,6 +54,7 @@ struct WorkspaceAgents: View {
     let history: AgentSessionHistory
     let open: (AgentSessionHistory.Match, LocalEngine) -> Void
     let launch: (RemoteAgent, Machine) -> Void
+    let addMachine: () -> Void
     let manageMachines: () -> Void
     @State private var engine: LocalEngine?
 
@@ -102,6 +103,7 @@ struct WorkspaceAgents: View {
                 }
             }
             HStack {
+                Button("Add Agent Machine…", action: addMachine)
                 Button("Manage Machines…", action: manageMachines)
                 Spacer()
                 Button("Done") { dismiss() }.keyboardShortcut(.cancelAction)

@@ -108,6 +108,10 @@ struct MachinesWindow: View {
     private let windows: WorkspaceWindows
     @State private var showMachines = false
     @State private var showAgents = false
+    private enum AfterAgents { case machines, quickAdd }
+    @State private var afterAgents: AfterAgents?
+    @State private var quickSSHMode: QuickSSHMachine.Mode?
+    @State private var connectAfterQuickSave: (Machine, RemoteAgent?)?
     @State private var mapsKeys = false
     @State private var showTabHints = false
     @State private var issue: String?
@@ -214,7 +218,7 @@ struct MachinesWindow: View {
         .sheet(isPresented: $showMachines) {
             MachineLibrary(machines: machines, resolver: resolver, openMachineIDs: { openMachineIDs }, launch: launch)
         }
-        .sheet(isPresented: $showAgents) {
+        .sheet(isPresented: $showAgents, onDismiss: continueAfterAgents) {
             WorkspaceAgents(machines: resolver.effectiveMachines, history: AgentSessionHistory(preferences: windows.preferences),
                             open: openAgentSession, launch: { provider, selected in
                 showAgents = false
@@ -223,10 +227,24 @@ struct MachinesWindow: View {
                     return
                 }
                 launch(.agent(provider), machine: current)
-            }, manageMachines: {
+            }, addMachine: {
+                afterAgents = .quickAdd
                 showAgents = false
-                showMachines = true
+            }, manageMachines: {
+                afterAgents = .machines
+                showAgents = false
             })
+        }
+        .sheet(item: $quickSSHMode, onDismiss: connectQuickMachine) { mode in
+            QuickSSHMachine(mode: mode) { machine, provider, connect in
+                try MachineLibraryStore(preferences: windows.preferences).addQuickMachine(machine)
+                if connect { connectAfterQuickSave = (machine, provider) }
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: SSHHostShortcuts.requested)) { event in
+            guard let window = workspace.window, let sender = event.object as? NSWindow, sender === window,
+                  let request = event.userInfo?["request"] as? SSHHostShortcuts.Request else { return }
+            runSSHShortcut(request)
         }
         .sheet(isPresented: $restoreWorkspace) {
             SavedWorkspacePicker(workspaces: savedWorkspaces, open: openSavedWorkspace)
@@ -293,7 +311,10 @@ struct MachinesWindow: View {
                 } catch { issue = error.localizedDescription }
             }
             .labelStyle(.iconOnly)
-            .help("New Local Terminal")
+            .help("New Local Terminal · Right-click for SSH hosts")
+            .contextMenu {
+                SSHHostShortcutItems(shortcuts: SSHHostShortcuts(resolver.effectiveMachines), request: runSSHShortcut)
+            }
         }
         .padding(.horizontal, 10)
         .padding(.vertical, compactTabs ? 4 : 6)
@@ -482,6 +503,43 @@ struct MachinesWindow: View {
         if let layout = prior.replacingTabs(replacements), remaining.count > 1 { splitLayouts.append(layout) }
     }
 
+    private func continueAfterAgents() {
+        defer { afterAgents = nil }
+        switch afterAgents {
+        case .machines: showMachines = true
+        case .quickAdd: quickSSHMode = .agent
+        case nil: break
+        }
+    }
+
+    private func connectQuickMachine() {
+        guard let (machine, provider) = connectAfterQuickSave else { return }
+        connectAfterQuickSave = nil
+        let store = MachineLibraryStore(preferences: windows.preferences)
+        guard let current = store.effectiveMachines().first(where: { $0.id == machine.id }),
+              SSHHostShortcuts.currentConnection(current, matches: machine),
+              provider.map(current.profile.agents.enabled.contains) ?? true else {
+            issue = "The saved machine changed before connecting. Open it from Machines."
+            return
+        }
+        launch(provider.map(MachineLibrary.Action.agent) ?? .shell, machine: current)
+    }
+
+    private func runSSHShortcut(_ request: SSHHostShortcuts.Request) {
+        switch request {
+        case .add:
+            quickSSHMode = .terminal
+        case .connect(let reviewed):
+            let store = MachineLibraryStore(preferences: windows.preferences)
+            guard let current = store.effectiveMachines().first(where: { $0.id == reviewed.id }),
+                  SSHHostShortcuts.currentConnection(current, matches: reviewed) else {
+                issue = "The saved SSH connection changed. Open the shortcut menu again."
+                return
+            }
+            launch(.shell, machine: current)
+        }
+    }
+
     private func openAgentSession(_ match: AgentSessionHistory.Match, engine: LocalEngine) {
         showAgents = false
         let entry = match.entry
@@ -559,7 +617,7 @@ struct MachinesWindow: View {
                                     terminalRecipe: .agent(machine.id, agent)))
             }
             if !machine.isExample && !machine.isLocal {
-                MachineLibraryStore().markUsed(machine.id)
+                MachineLibraryStore(preferences: windows.preferences).markUsed(machine.id, usedSSH: action.usesSSH)
             }
             showMachines = false
         } catch {
@@ -662,6 +720,11 @@ struct MachinesWindow: View {
 struct MachineLibrary: View {
     enum Action {
         case workspace, shell, files, remoteDesktop, setupRemoteRUWAC, authorizeSSHKey(TerminalLaunch), agent(RemoteAgent)
+
+        var usesSSH: Bool {
+            if case .remoteDesktop = self { return false }
+            return true
+        }
     }
 
     private enum Filter: String, CaseIterable, Identifiable {

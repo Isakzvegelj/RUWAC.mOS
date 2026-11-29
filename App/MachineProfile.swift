@@ -228,6 +228,7 @@ struct MachineDetails: Codable, Hashable, Sendable {
     var tags: [String] = []
     var favorite = false
     var lastUsed: Date?
+    var lastSSHUsed: Date?
     var ssh = SSHPreferences()
     var rdp = RDPPreferences()
     var agents = AgentPreferences()
