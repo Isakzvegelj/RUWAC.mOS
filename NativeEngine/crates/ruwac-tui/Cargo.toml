@@ -1,0 +1,17 @@
+[package]
+license.workspace = true
+name = "ruwac-tui"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+ruwac-protocol = { path = "../ruwac-protocol" }
+ruwac-pty = { path = "../ruwac-pty" }
+serde_json.workspace = true
+libc.workspace = true
+unicode-segmentation.workspace = true
+unicode-width.workspace = true
+
+[dev-dependencies]
+ruwac-pty = { path = "../ruwac-pty", features = ["test-support"] }

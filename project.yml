@@ -14,15 +14,27 @@ targets:
   RUWACMac:
     type: application
     platform: macOS
-    sources: [App]
+    sources:
+      - path: App
+        excludes: [Resources]
+      - path: App/Resources
+        type: folder
+        buildPhase: resources
     dependencies:
       - package: SwiftTerm
+    postBuildScripts:
+      - name: Embed Native RUWAC Helpers
+        path: Distribution/embed-native-helpers.sh
+        basedOnDependencyAnalysis: false
     settings:
       base:
         PRODUCT_NAME: RUWAC
         PRODUCT_BUNDLE_IDENTIFIER: com.pzb.ruwac.mac
-        MARKETING_VERSION: "0.1.0"
-        CURRENT_PROJECT_VERSION: "1"
+        MARKETING_VERSION: "0.4.92"
+        CURRENT_PROJECT_VERSION: "28"
+        RUWAC_PORT_REVISION: "6"
+        RUWAC_PORT_VERSION: "$(MARKETING_VERSION)m$(RUWAC_PORT_REVISION)"
+        INFOPLIST_KEY_CFBundleDisplayName: "RUWAC $(RUWAC_PORT_VERSION)"
         INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.developer-tools
         ENABLE_HARDENED_RUNTIME: YES
         CODE_SIGN_IDENTITY: "-"

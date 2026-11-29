@@ -50,6 +50,76 @@ struct DesktopProtocolTests {
         #expect(invocation.last?.hasSuffix("'--window' '\(window)' '--viewer'") == true)
     }
 
+    @Test func optsInOnlyOnCompatibleEnginesAndUsesTheSelectedSocketForStatus() async throws {
+        let session = "session_" + String(repeating: "a", count: 32)
+        let socket = "/tmp/generated-engine/retained.sock"
+        let client = DesktopClient(command: TestCommand { args, input in
+            let payload = try #require(input)
+            let request = try #require(JSONSerialization.jsonObject(with: payload) as? [String: Any])
+            let id = try #require(request["id"] as? String)
+            let params = try #require(request["params"] as? [String: Any])
+            switch request["method"] as? String {
+            case "capabilities":
+                #expect(args.last == "'ruwac' 'request'")
+                return ["version": 0, "id": id, "result": ["controller_owned_sizing": 1]]
+            case "session.create":
+                #expect(params["size_policy"] as? String == "controller_owned")
+                return ["version": 0, "id": id, "result": ["session": session]]
+            case "session.size":
+                #expect(args.last == "'ruwac' '--socket' '\(socket)' 'request'")
+                #expect(params["session"] as? String == session)
+                return ["version": 0, "id": id, "result": [
+                    "session": session, "rows": 31, "cols": 90, "controller_present": true,
+                ]]
+            default: throw DesktopError.invalidReply
+            }
+        })
+        #expect(try await client.createSession(named: "Shared", on: host, sizePolicy: .controllerOwned) == session)
+        let route = DesktopSession(sessionID: session, name: "Shared", engine: "0.4.91", socket: socket,
+                                   sizePolicy: "controller_owned")
+        #expect(try await client.sizingStatus(for: route, on: host) ==
+                    TerminalSizingStatus(session: session, rows: 31, cols: 90, controllerPresent: true))
+
+        let old = DesktopClient(command: TestCommand { _, input in
+            let payload = try #require(input)
+            let request = try #require(JSONSerialization.jsonObject(with: payload) as? [String: Any])
+            let id = try #require(request["id"] as? String)
+            let params = try #require(request["params"] as? [String: Any])
+            if request["method"] as? String == "capabilities" {
+                return ["version": 0, "id": id, "result": [:] as [String: Any]]
+            }
+            #expect(request["method"] as? String == "session.create")
+            #expect(params["name"] as? String == "Legacy")
+            #expect(params["size_policy"] == nil)
+            return ["version": 0, "id": id, "result": ["session": session]]
+        })
+        await #expect(throws: DesktopError.failed("This RUWAC engine does not support controller-owned sizing.")) {
+            try await old.createSession(named: "Shared", on: host, sizePolicy: .controllerOwned)
+        }
+        #expect(try await old.createSession(named: "Legacy", on: host) == session)
+    }
+
+    @Test func localSizingStatusUsesTheListedEngineSocket() async throws {
+        let session = "session_" + String(repeating: "a", count: 32)
+        let socket = "/tmp/generated-engine/other.sock"
+        let endpoint = DesktopSession(sessionID: session, name: "Shared", engine: nil, socket: socket,
+                                      sizePolicy: "controller_owned")
+        let client = DesktopClient(command: TestCommand { _, _ in throw DesktopError.invalidReply }) { selected in
+            #expect(selected == socket)
+            return TestCommand { args, input in
+                #expect(args == ["request"])
+                let payload = try #require(input)
+                let request = try #require(JSONSerialization.jsonObject(with: payload) as? [String: Any])
+                let id = try #require(request["id"] as? String)
+                #expect(request["method"] as? String == "session.size")
+                return ["version": 0, "id": id, "result": [
+                    "session": session, "rows": 29, "cols": 74, "controller_present": false,
+                ]]
+            }
+        }
+        #expect(try await client.sizingStatus(for: endpoint, on: .local).cols == 74)
+    }
+
     @Test func verifiesCorrelationAndProvidesOfflineDemo() async throws {
         let client = DesktopClient(command: TestCommand { _, _ in ["version": 0, "id": "wrong", "result": ["session": "fake"]] })
         await #expect(throws: DesktopError.invalidReply) {

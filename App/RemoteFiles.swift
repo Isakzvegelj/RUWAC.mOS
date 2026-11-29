@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 struct RemoteFile: Decodable, Identifiable, Sendable {
@@ -21,14 +22,48 @@ struct RemoteDirectory: Decodable, Sendable {
 struct RemoteFiles: Sendable {
     let machine: Machine
 
-    func list(_ path: String) async throws -> RemoteDirectory {
-        let data = try await run(Self.listScript, path: path, via: SSHCommand())
-        do { return try JSONDecoder().decode(RemoteDirectory.self, from: data) }
-        catch { throw DesktopError.invalidReply }
+    func readText(_ path: String) async throws -> (text: String, digest: String) {
+        let data = try await run(Self.downloadScript, path: path,
+                                 via: SSHCommand(outputLimit: 1_048_576, timeout: 25))
+        guard let text = String(data: data, encoding: .utf8), !text.utf8.contains(0) else {
+            throw DesktopError.failed("The remote file is not UTF-8 text.")
+        }
+        return (text, SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined())
     }
 
-    func download(_ path: String) async throws -> Data {
-        try await run(Self.downloadScript, path: path, via: SSHCommand(outputLimit: 32 * 1_048_576, timeout: 75))
+    func save(_ text: String, to path: String, expected: String) async throws {
+        let data = Data(text.utf8)
+        guard data.count <= 1_048_576, !data.contains(0) else {
+            throw DesktopError.failed("Editing supports UTF-8 text up to 1 MiB.")
+        }
+        try await write(["action": "edit", "path": path, "expected": expected, "size": data.count], data: data)
+    }
+
+    func createDirectory(_ path: String) async throws {
+        try await write(["action": "mkdir", "path": path])
+    }
+
+    func rename(_ path: String, to name: String) async throws {
+        try await write(["action": "rename", "path": path, "name": name])
+    }
+
+    func remove(_ path: String) async throws {
+        try await write(["action": "remove", "path": path])
+    }
+
+    private func write(_ request: [String: Any], data: Data = Data()) async throws {
+        guard !machine.isExample, let target = request["path"] as? String,
+              !target.isEmpty, target.utf8.count <= 4_096, !target.utf8.contains(0),
+              let script = Bundle.main.url(forResource: "RemoteFileWrite", withExtension: "py", subdirectory: "Resources") else {
+            throw DesktopError.invalidTarget
+        }
+        let source = try String(contentsOf: script, encoding: .utf8)
+        let command = TerminalLaunch.shell(["python3", "-I", "-c", source])
+        var input = try JSONSerialization.data(withJSONObject: request)
+        input.append(10)
+        input.append(data)
+        _ = try await SSHCommand(outputLimit: 65_536, timeout: 75).authenticated(for: machine).run(
+            try machine.sshArguments() + [command], input: input)
     }
 
     private func run(_ script: String, path: String, via runner: SSHCommand) async throws -> Data {
@@ -36,22 +71,8 @@ struct RemoteFiles: Sendable {
             throw DesktopError.invalidTarget
         }
         let command = ["python3", "-I", "-c", script].map(DesktopClient.quote).joined(separator: " ")
-        return try await runner.run(try machine.sshArguments() + [command], input: JSONEncoder().encode(path))
+        return try await runner.authenticated(for: machine).run(try machine.sshArguments() + [command], input: JSONEncoder().encode(path))
     }
-
-    private static let listScript = """
-    import itertools, json, os, stat, sys
-    path = os.path.abspath(os.path.expanduser(json.load(sys.stdin)))
-    rows = []
-    with os.scandir(path) as entries:
-        for entry in itertools.islice(entries, 1001):
-            details = entry.stat(follow_symlinks=False)
-            rows.append(dict(name=entry.name, directory=stat.S_ISDIR(details.st_mode),
-                             link=stat.S_ISLNK(details.st_mode), size=details.st_size if stat.S_ISREG(details.st_mode) else None))
-    truncated = len(rows) > 1000
-    rows = sorted(rows[:1000], key=lambda row: (not row['directory'], row['name'].casefold()))
-    print(json.dumps(dict(path=path, parent=os.path.dirname(path), entries=rows, truncated=truncated), ensure_ascii=True))
-    """
 
     private static let downloadScript = """
     import json, os, stat, sys

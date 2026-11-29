@@ -9,3 +9,11 @@ RUWACMac.xcodeproj/
 *.mobileprovision
 .env
 .env.*
+/AGENTS.md
+/.agents/
+/.codex/
+/.claude/
+/.kimi/
+/.githooks/
+/.vscode/
+/ops/project.env

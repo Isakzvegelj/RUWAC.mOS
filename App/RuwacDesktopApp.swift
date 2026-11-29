@@ -4,184 +4,159 @@ import SwiftTerm
 
 @main
 struct RuwacDesktopApp: App {
+    @NSApplicationDelegateAdaptor(RuwacApplicationDelegate.self) private var delegate
+
     var body: some Scene {
-        WindowGroup { MachinesWindow() }
+        WindowGroup { WorkspaceScene() }
             .defaultSize(width: 1120, height: 720)
+            .commands { WorkspaceCommands() }
     }
 }
 
-private struct MachinesWindow: View {
-    @AppStorage("mac-machines-v1") private var stored = Data()
-    @State private var selection: Machine.ID? = Machine.example.id
-    @State private var editing: Machine?
+private struct WorkspaceScene: View {
+    @SceneStorage("mac-window-checkpoint-v1") private var checkpoint: Data?
 
-    private var machines: [Machine] {
-        (try? JSONDecoder().decode([Machine].self, from: stored)) ?? []
-    }
+    var body: some View { MachinesWindow(checkpoint: $checkpoint) }
+}
 
-    var body: some View {
-        NavigationSplitView {
-            List(selection: $selection) {
-                Section("Saved machines") {
-                    ForEach(machines) { machine in
-                        Label(machine.name, systemImage: "server.rack")
-                            .tag(machine.id)
-                            .contextMenu {
-                                Button("Edit Machine") { editing = machine }
-                                Button("Remove Bookmark", role: .destructive) {
-                                    save(machines.filter { $0.id != machine.id })
-                                    if selection == machine.id { selection = Machine.example.id }
-                                }
-                            }
-                    }
-                }
-                Section("Demo") {
-                    Label(Machine.example.name, systemImage: "terminal")
-                        .tag(Machine.example.id)
-                }
-            }
-            .navigationTitle("Machines")
-            .navigationSplitViewColumnWidth(min: 180, ideal: 215, max: 280)
-            .toolbar {
-                ToolbarItem { Button("Add Machine", systemImage: "plus") { editing = Machine() } }
-            }
-        } detail: {
-            if let machine = ([Machine.example] + machines).first(where: { $0.id == selection }) {
-                DesktopWorkspace(machine: machine).id(machine)
-            } else {
-                ContentUnavailableView("Choose a Machine", systemImage: "server.rack")
-            }
+@MainActor
+final class RuwacApplicationDelegate: NSObject, NSApplicationDelegate {
+    private var workspaceSocket: WorkspaceSocket?
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        guard NSClassFromString("XCTestCase") == nil,
+              let engine = try? LocalEngine.open() else { return }
+        WorkspaceWindows.shared.allowAutomationFocus = CommandLine.arguments.contains("--allow-workspace-control")
+        WorkspaceWindows.shared.allowAutomationRDP = CommandLine.arguments.contains("--allow-rdp-control")
+        let api = WorkspaceAPI(windows: .shared, socket: engine.socket) {
+            MachineLibraryStore().effectiveMachines()
         }
-        .sheet(item: $editing) { machine in
-            MachineEditor(machine: machine) { updated in
-                var rows = machines
-                if let index = rows.firstIndex(where: { $0.id == updated.id }) {
-                    rows[index] = updated
-                } else {
-                    rows.append(updated)
-                }
-                save(rows)
-                selection = updated.id
-                editing = nil
+        workspaceSocket = try? WorkspaceSocket(directory: engine.runtime,
+                                                engineSocketName: URL(filePath: engine.socket).lastPathComponent,
+                                                handler: api.handle)
+        if let launch = DesktopLaunch.current {
+            // A concurrent opener may already own this engine's desktop socket.
+            if launch.reuseEngineWorkspace && workspaceSocket == nil {
+                NSApp.terminate(nil)
+                return
             }
+            openCommandWorkspace(launch, engine: engine)
         }
     }
 
-    private func save(_ rows: [Machine]) {
-        guard let data = try? JSONEncoder().encode(rows) else { return }
-        stored = data
+    private func openCommandWorkspace(_ launch: DesktopLaunch, engine: LocalEngine) {
+        let windows = WorkspaceWindows.shared
+        NSApp.setActivationPolicy(.regular)
+        let workspace = windows.open(withTitle: "Local Sessions", showMachines: launch.showMachines)
+        windows.show(workspace)
+        NSApp.activate()
+        if launch.sessions.isEmpty {
+            let local = Machine.local
+            let tab = WorkspaceTab(title: local.name, icon: "terminal", content: .machine(local, autoLoad: true))
+            workspace.adopt(tab)
+            workspace.selected = tab.id
+            return
+        }
+        Task {
+            do {
+                let visible = try await engine.client.sessions(on: .local)
+                let requested = launch.sessions.compactMap { id in visible.first { $0.sessionID == id } }
+                guard requested.count == launch.sessions.count else {
+                    throw DesktopError.failed("A requested session is no longer available on the selected engine.")
+                }
+                guard workspace.window != nil else { return }
+                for session in requested {
+                    let command = engine.launch(["attach", "--session", session.sessionID], keepEnded: true)
+                    workspace.adopt(WorkspaceTab(title: session.name, icon: "terminal", content: .terminal(command),
+                                                session: session.sessionID, sessionSocket: engine.socket))
+                }
+                workspace.selected = workspace.tabs.first?.id
+            } catch {
+                guard let window = workspace.window else { return }
+                let alert = NSAlert(error: error)
+                alert.beginSheetModal(for: window, completionHandler: nil)
+            }
+        }
+    }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
+        DesktopLaunch.isScoped
+    }
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        WorkspaceWindows.shared.prepareToQuit()
+        workspaceSocket = nil
+        return .terminateNow
     }
 }
 
-private struct MachineEditor: View {
-    @Environment(\.dismiss) private var dismiss
-    @State var machine: Machine
-    @State private var issue: String?
-    let save: (Machine) -> Void
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Text("SSH Machine").font(.title2.bold())
-            Form {
-                TextField("Name", text: $machine.name)
-                TextField("Host or SSH alias", text: $machine.host)
-                TextField("SSH user", text: $machine.user, prompt: Text("Use SSH configuration"))
-                TextField("Port", value: $machine.port, format: .number.grouping(.never), prompt: Text("22"))
-                TextField("Remote RUWAC command", text: $machine.executable)
-            }
-            Text("RUWAC uses your OpenSSH configuration and known hosts. Verify the host key and set up key authentication before connecting.")
-                .foregroundStyle(.secondary)
-            if let issue { Text(issue).foregroundStyle(.red) }
-            HStack {
-                Spacer()
-                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
-                Button("Save") {
-                    do { try machine.validate(); save(machine) }
-                    catch { issue = error.localizedDescription }
-                }.keyboardShortcut(.defaultAction)
-            }
-        }
-        .padding(22)
-        .frame(width: 480)
-    }
-}
-
-private struct DesktopWorkspace: View {
+struct DesktopWorkspace: View {
     private enum Page: String, CaseIterable { case sessions = "Sessions", files = "Files", web = "Web Preview" }
     let machine: Machine
+    var active = true
+    var autoLoad = true
+    let transfers: FileTransfers
+    @State private var manuallyOpened = false
     @State private var page = Page.sessions
-    @State private var showRDP = false
-    @State private var rdpAddress = ""
-    @State private var actionError: String?
 
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 14) {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(machine.name).font(.headline)
-                    Text(machine.isExample ? "Local demo" : machine.host)
+                    Text(machine.isExample ? "Local sample" : machine.isLocal ? "This Mac" : machine.host)
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 Spacer()
-                if !machine.isExample {
+                if ready, !machine.isExample && !machine.isLocal {
                     Picker("Workspace", selection: $page) {
                         ForEach(Page.allCases, id: \.self) { Text($0.rawValue) }
                     }.pickerStyle(.segmented).labelsHidden().fixedSize()
-                    Button("Open Remote Desktop", systemImage: "display") {
-                        rdpAddress = machine.host
-                        showRDP = true
-                    }.labelStyle(.iconOnly).help("Open in your installed Remote Desktop client")
                 }
-            }.padding(14)
+            }.padding(12)
             Divider()
-            switch page {
-            case .sessions: SessionWorkspace(machine: machine, client: DesktopClient(command: SSHCommand()))
-            case .files: FilesWorkspace(machine: machine)
-            case .web: PreviewWorkspace(machine: machine)
+            if ready {
+                switch page {
+                case .sessions:
+                    if machine.isLocal {
+                        if let engine = try? LocalEngine.open() {
+                            SessionWorkspace(machine: machine, client: engine.client, localEngine: engine)
+                        } else {
+                            ContentUnavailableView("Local Engine Unavailable", systemImage: "terminal")
+                        }
+                    } else {
+                        SessionWorkspace(machine: machine, client: DesktopClient(command: SSHCommand().authenticated(for: machine)))
+                    }
+                case .files: FilesWorkspace(machine: machine, transfers: transfers)
+                case .web: PreviewWorkspace(machine: machine)
+                }
+            } else {
+                ContentUnavailableView {
+                    Label("SSH Workspace Disconnected", systemImage: "terminal")
+                } actions: {
+                    Button("Connect") { manuallyOpened = true }
+                }
             }
         }
-        .sheet(isPresented: $showRDP) {
-            VStack(alignment: .leading, spacing: 14) {
-                Text("Open Remote Desktop").font(.title2.bold())
-                TextField("Host or host:port", text: $rdpAddress)
-                Text("Opens a compatible Remote Desktop client already installed on this Mac.")
-                    .foregroundStyle(.secondary)
-                HStack {
-                    Spacer()
-                    Button("Cancel") { showRDP = false }
-                    Button("Open") { openRDP() }.keyboardShortcut(.defaultAction)
-                }
-            }.padding(22).frame(width: 430)
-        }
-        .alert("Remote Desktop", isPresented: Binding(get: { actionError != nil }, set: { if !$0 { actionError = nil } })) {
-            Button("OK") { actionError = nil }
-        } message: { Text(actionError ?? "") }
     }
 
-    private func openRDP() {
-        guard rdpAddress.range(of: #"\A(?:[A-Za-z0-9][A-Za-z0-9.-]*|\[[0-9A-Fa-f:]+\])(?::[0-9]{1,5})?\z"#,
-                               options: .regularExpression) != nil,
-              let url = URL(string: "rdp://full%20address=s:\(rdpAddress)") else {
-            showRDP = false
-            actionError = "Enter a valid Remote Desktop address."
-            return
-        }
-        showRDP = false
-        if !NSWorkspace.shared.open(url) { actionError = "No installed application handles Remote Desktop links." }
-    }
+    private var ready: Bool { autoLoad || manuallyOpened }
 }
 
 private struct SessionWorkspace: View {
     let machine: Machine
     let client: DesktopClient
+    var localEngine: LocalEngine?
     @State private var sessions: [DesktopSession] = []
     @State private var session: DesktopSession?
     @State private var pane: PaneRoute?
+    @State private var unavailable = 0
     @State private var refresh = 0
     @State private var paneRefresh = 0
     @State private var issue: String?
     @State private var loading = true
     @State private var name = ""
+    @State private var controllerSized = false
     @State private var showCreate = false
     @State private var confirmWindow = false
     @State private var actionIssue: String?
@@ -196,10 +171,17 @@ private struct SessionWorkspace: View {
                     Button("Refresh Sessions", systemImage: "arrow.clockwise") { refresh += 1 }
                         .labelStyle(.iconOnly).help("Refresh sessions")
                     if !machine.isExample {
-                        Button("New Session", systemImage: "plus") { name = ""; showCreate = true }
-                            .labelStyle(.iconOnly).help("New session").disabled(writing)
+                        Button("New Session", systemImage: "plus") {
+                            name = ""
+                            controllerSized = false
+                            showCreate = true
+                        }.labelStyle(.iconOnly).help("New session").disabled(writing)
                     }
                 }.padding(12)
+                if unavailable > 0, !loading, issue == nil {
+                    Label("Some sessions are unavailable", systemImage: "exclamationmark.circle")
+                        .font(.caption).foregroundStyle(.secondary).padding(.horizontal, 12)
+                }
                 if loading {
                     ProgressView("Loading sessions…").frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else if let issue {
@@ -210,13 +192,19 @@ private struct SessionWorkspace: View {
                     List(sessions, selection: $session) { row in
                         VStack(alignment: .leading, spacing: 3) {
                             Text(row.name.isEmpty ? row.sessionID : row.name)
+                            if row.isDormant {
+                                Label("Saved history", systemImage: "archivebox").font(.caption).foregroundStyle(.secondary)
+                            }
                             if let engine = row.engine {
                                 Text("Engine \(engine)").font(.caption).foregroundStyle(.secondary)
+                            }
+                            if row.usesControllerSizing {
+                                Text("Controller-owned sizing").font(.caption).foregroundStyle(.secondary)
                             }
                         }.tag(row)
                     }.frame(minHeight: 100, idealHeight: 175, maxHeight: 240)
                     Divider()
-                    if let session {
+                    if let session, !session.isDormant {
                         HStack {
                             Text("Windows").font(.headline)
                             Spacer()
@@ -224,16 +212,28 @@ private struct SessionWorkspace: View {
                                 .labelStyle(.iconOnly).help("Refresh windows")
                             if !machine.isExample {
                                 Button("New Window", systemImage: "macwindow.badge.plus") { confirmWindow = true }
-                                    .labelStyle(.iconOnly).help("New terminal window").disabled(writing)
+                                    .labelStyle(.iconOnly)
+                                    .help(session.usesControllerSizing ?
+                                          "Use the controller’s terminal to open a window in this session." : "New terminal window")
+                                    .disabled(writing || session.usesControllerSizing)
                             }
                         }.padding(12)
                         PaneList(machine: machine, session: session, client: client, selection: $pane)
                             .id(PaneLoadKey(session: session.id, refresh: paneRefresh))
                     }
                 }
-            }.frame(minWidth: 235, idealWidth: 285, maxWidth: 375)
+            }.frame(minWidth: 150, idealWidth: 245, maxWidth: 375)
 
-            if let pane, pane.session.id == session?.id {
+            if let session, session.isDormant, let localEngine {
+                ContentUnavailableView {
+                    Label("Saved Terminal History", systemImage: "archivebox")
+                } description: {
+                    Text(session.name.isEmpty ? session.sessionID : session.name)
+                } actions: {
+                    Button("Open Saved History") { Task { await openHistory(session, engine: localEngine) } }
+                        .disabled(writing)
+                }
+            } else if let pane, pane.session.id == session?.id {
                 PaneDetail(machine: machine, route: pane, client: client).id(pane)
             } else {
                 ContentUnavailableView("Choose a Terminal", systemImage: "terminal")
@@ -245,13 +245,19 @@ private struct SessionWorkspace: View {
             VStack(alignment: .leading, spacing: 12) {
                 Text("New RUWAC Session").font(.title2.bold())
                 TextField("Session name", text: $name)
+                Toggle("Controller-owned sizing", isOn: $controllerSized)
+                if controllerSized {
+                    Text("New attachments start as viewers. One attached terminal can take control of the shared grid.")
+                        .font(.callout).foregroundStyle(.secondary)
+                }
                 HStack {
                     Spacer()
                     Button("Cancel") { showCreate = false }
                     Button("Create") {
                         let title = name.trimmingCharacters(in: .whitespacesAndNewlines)
+                        let sizing: TerminalSizingPolicy = controllerSized ? .controllerOwned : .legacy
                         showCreate = false
-                        Task { await create(name: title, session: nil) }
+                        Task { await create(name: title, session: nil, sizePolicy: sizing) }
                     }.keyboardShortcut(.defaultAction).disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
             }.padding(22).frame(width: 385)
@@ -268,21 +274,46 @@ private struct SessionWorkspace: View {
         loading = true
         issue = nil
         do {
-            let found = try await client.sessions(on: machine)
+            let catalog: LocalEngine.SessionCatalog
+            if let localEngine {
+                catalog = try await localEngine.sessionCatalog()
+            } else {
+                catalog = LocalEngine.SessionCatalog(sessions: try await client.sessions(on: machine), unavailable: 0)
+            }
             try Task.checkCancellation()
-            sessions = found
-            session = found.first(where: { $0.id == session?.id }) ?? found.first
+            unavailable = catalog.unavailable
+            sessions = catalog.sessions
+            session = sessions.first(where: { $0.id == session?.id }) ?? sessions.first
         } catch where !Task.isCancelled { issue = error.localizedDescription }
         catch { return }
         loading = false
     }
 
-    private func create(name: String?, session: DesktopSession?) async {
+    private func openHistory(_ session: DesktopSession, engine: LocalEngine) async {
+        guard !writing, let socket = session.socket else { return }
+        writing = true
+        defer { writing = false }
+        do {
+            try await engine.reopen(session.sessionID, socket: socket)
+            refresh += 1
+        } catch {
+            actionIssue = error.localizedDescription
+        }
+    }
+
+    private func create(name: String?, session: DesktopSession?, sizePolicy: TerminalSizingPolicy = .legacy) async {
         guard !writing else { return }
         writing = true
         defer { writing = false }
         do {
-            if let name { try await client.createSession(named: name, on: machine); refresh += 1 }
+            if let name {
+                if let localEngine {
+                    _ = try await localEngine.createSession(named: name, sizePolicy: sizePolicy)
+                } else {
+                    try await client.createSession(named: name, on: machine, sizePolicy: sizePolicy)
+                }
+                refresh += 1
+            }
             if let session { try await client.createWindow(in: session, on: machine); paneRefresh += 1 }
         } catch { actionIssue = error.localizedDescription }
     }
@@ -342,31 +373,75 @@ private struct PaneDetail: View {
     @State private var issue: String?
     @State private var arguments: [String]?
     @State private var refresh = 0
+    @State private var sizing: TerminalSizingStatus?
+    @State private var sizingRefresh = 0
+    @State private var showSizingCommands = false
+    @State private var sizingControl = TerminalSizingControl()
 
     var body: some View {
         VStack(spacing: 0) {
             HStack {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(route.window.name).font(.headline)
-                    Text(arguments != nil ? "Non-sizing terminal" : capture?.ended == true ? "Saved output" : "Read-only snapshot")
+                        .lineLimit(1)
+                    Text(arguments != nil ? (route.session.usesControllerSizing ? "Shared terminal" : "Non-sizing terminal")
+                         : capture?.ended == true ? "Saved output" : "Read-only snapshot")
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 Spacer()
                 if arguments != nil {
-                    Button("Detach") { arguments = nil; refresh += 1 }
+                    if route.session.usesControllerSizing, machine.isLocal {
+                        Button("Sizing Control…") { sizingControl.open() }.disabled(!sizingControl.isReady)
+                    } else if route.session.usesControllerSizing {
+                        Button("Sizing Commands…") { showSizingCommands.toggle() }
+                            .popover(isPresented: $showSizingCommands, arrowEdge: .bottom) {
+                                VStack(alignment: .leading, spacing: 8) {
+                                    Text("Open the RUWAC command prompt with Control-A, then : by default.")
+                                    Text("size claim").monospaced()
+                                    Text("size takeover").monospaced()
+                                    Text("size release").monospaced()
+                                }.padding(14).frame(width: 290)
+                            }
+                    }
+                    Button("Detach") { arguments = nil; refresh += 1; sizingRefresh += 1 }
                 } else {
-                    Button("Refresh", systemImage: "arrow.clockwise") { refresh += 1 }.labelStyle(.iconOnly).help("Refresh snapshot")
+                    Button("Refresh", systemImage: "arrow.clockwise") { refresh += 1; sizingRefresh += 1 }
+                        .labelStyle(.iconOnly).help("Refresh snapshot")
                     if !machine.isExample, capture?.ended == false, issue == nil {
                         Button("Open Window Terminal", systemImage: "terminal") {
                             do { arguments = try client.terminalArguments(for: route, on: machine) }
                             catch { issue = error.localizedDescription }
                         }
+                        .labelStyle(.iconOnly)
+                        .help("Open Window Terminal")
                     }
                 }
             }.padding(14)
+            if route.session.usesControllerSizing, arguments == nil {
+                HStack {
+                    if let sizing {
+                        Text("Shared grid \(sizing.cols) × \(sizing.rows)")
+                        Text(sizing.controllerPresent ? "Controller connected" : "No controller")
+                    } else {
+                        Text("Shared grid unavailable")
+                    }
+                    Spacer()
+                    Button("Refresh Shared Grid", systemImage: "arrow.clockwise") { sizingRefresh += 1 }
+                        .labelStyle(.iconOnly).help("Refresh shared grid")
+                }.font(.caption).foregroundStyle(.secondary).padding([.horizontal, .bottom], 14)
+            }
             Divider()
             if let arguments {
-                LiveTerminal(arguments: arguments)
+                if machine.isLocal, let engine = try? LocalEngine.open() {
+                    LiveTerminal(launch: engine.launch(arguments, socket: route.session.socket,
+                                                       sizingControl: route.session.usesControllerSizing),
+                                 draftDestination: DraftDestination(route, on: machine),
+                                 sizingControl: route.session.usesControllerSizing ? sizingControl : nil,
+                                 allowsFileLinks: true)
+                } else {
+                    LiveTerminal(launch: TerminalLaunch.authenticated(arguments, on: machine),
+                                 draftDestination: DraftDestination(route, on: machine))
+                }
             } else if loading {
                 ProgressView("Fetching snapshot…").frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if let issue {
@@ -381,7 +456,7 @@ private struct PaneDetail: View {
                 }
             }
         }
-        .frame(minWidth: 360, maxWidth: .infinity, maxHeight: .infinity)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .task(id: refresh) {
             loading = true
             issue = nil
@@ -390,31 +465,144 @@ private struct PaneDetail: View {
             catch { return }
             loading = false
         }
+        .task(id: arguments == nil ? sizingRefresh : nil) {
+            guard route.session.usesControllerSizing, arguments == nil else { return }
+            let status = try? await client.sizingStatus(for: route.session, on: machine)
+            if !Task.isCancelled { sizing = status }
+        }
     }
 }
 
-private struct LiveTerminal: NSViewRepresentable {
-    let arguments: [String]
+struct LiveTerminal: NSViewRepresentable {
+    @Environment(\.workspaceSelection) private var workspaceSelection
+    let launch: TerminalLaunch
+    var active = true
+    var retained: (() -> TerminalSurface)?
+    var draftDestination: DraftDestination?
+    var sizingControl: TerminalSizingControl?
+    var allowsFileLinks = true
 
-    func makeCoordinator() -> TerminalCoordinator { TerminalCoordinator() }
+    func makeNSView(context: Context) -> TerminalMount { TerminalMount() }
 
-    func makeNSView(context: Context) -> LocalProcessTerminalView {
-        let view = LocalProcessTerminalView(frame: .zero)
-        context.coordinator.view = view
-        view.terminalDelegate = context.coordinator
-        view.startProcess(executable: "/usr/bin/ssh", args: arguments)
-        DispatchQueue.main.async { view.window?.makeFirstResponder(view) }
-        return view
+    func updateNSView(_ mount: TerminalMount, context: Context) {
+        if mount.surface == nil {
+            mount.attach(retained?() ?? TerminalSurface(launch: launch, sizingControl: sizingControl), owned: retained == nil)
+        }
+        if let view = mount.surface?.view, view.superview === mount {
+            view.workspaceSelection = workspaceSelection
+            view.draftDestination = draftDestination
+            view.fileLinksAllowed = active && allowsFileLinks && !launch.isSSH
+            if !active { view.cancelAttachment(); view.cancelLink() }
+        }
+        mount.setActive(active)
     }
 
-    func updateNSView(_ nsView: LocalProcessTerminalView, context: Context) {}
+    static func dismantleNSView(_ mount: TerminalMount, coordinator: ()) { mount.detach() }
+}
 
-    static func dismantleNSView(_ nsView: LocalProcessTerminalView, coordinator: TerminalCoordinator) { nsView.terminate() }
+@MainActor @Observable
+final class TerminalSizingControl {
+    @ObservationIgnored private weak var view: WorkspaceTerminalView?
+    private(set) var isReady = false
+
+    func bind(_ view: WorkspaceTerminalView) {
+        self.view = view
+        view.sizingControl = self
+    }
+
+    func markReady(_ view: WorkspaceTerminalView) {
+        if self.view === view { isReady = true }
+    }
+
+    func detach(_ view: WorkspaceTerminalView) {
+        guard self.view === view else { return }
+        self.view = nil
+        view.sizingControl = nil
+        isReady = false
+    }
+
+    func open() {
+        guard isReady, let view, view.process.running, let window = view.window,
+              window.makeFirstResponder(view) else { return }
+        view.send(data: Array("\u{1b}]7779;sizing-menu\u{7}".utf8)[...])
+    }
 }
 
 @MainActor
-private final class TerminalCoordinator: @preconcurrency TerminalViewDelegate {
-    weak var view: LocalProcessTerminalView?
+final class TerminalSurface {
+    let view = WorkspaceTerminalView(frame: .zero)
+    private let coordinator = TerminalCoordinator()
+
+    init(launch: TerminalLaunch, sizingControl: TerminalSizingControl? = nil,
+         onSessionEnded: (() -> Void)? = nil) {
+        coordinator.view = view
+        view.terminalDelegate = coordinator
+        sizingControl?.bind(view)
+        let engineCopy = launch.arguments.contains("RUWAC_DESKTOP_COPY=1")
+        if engineCopy || sizingControl != nil {
+            view.enableDesktopControls(copy: engineCopy)
+        }
+        if let onSessionEnded, launch.arguments.contains("RUWAC_DESKTOP_KEEP_ENDED=1") {
+            view.getTerminal().registerOscHandler(code: 7780) { message in
+                if message.elementsEqual("session-ended".utf8) { onSessionEnded() }
+            }
+        }
+        view.startProcess(executable: launch.executable, args: launch.arguments)
+    }
+
+    func close() {
+        view.sizingControl?.detach(view)
+        view.cancelAttachment()
+        view.cancelLink()
+        if view.process.running { view.terminate() }
+    }
+}
+
+/// SwiftUI can rebuild the mount when an AppKit workspace window changes.
+/// The workspace owns the terminal and moves its native view between mounts.
+final class TerminalMount: NSView {
+    private(set) var surface: TerminalSurface?
+    private var owned = false
+    private var active = false
+
+    func attach(_ surface: TerminalSurface, owned: Bool) {
+        self.surface = surface
+        self.owned = owned
+        let view = surface.view
+        view.removeFromSuperview()
+        view.frame = bounds
+        view.autoresizingMask = [.width, .height]
+        addSubview(view)
+    }
+
+    func setActive(_ active: Bool) {
+        guard self.active != active else { return }
+        self.active = active
+        if active { focusWhenMounted() }
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if active { focusWhenMounted() }
+    }
+
+    private func focusWhenMounted() {
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.active, let view = self.surface?.view, view.superview === self else { return }
+            self.window?.makeFirstResponder(view)
+        }
+    }
+
+    func detach() {
+        if let surface, surface.view.superview === self { surface.view.removeFromSuperview() }
+        if owned { surface?.close() }
+        surface = nil
+    }
+}
+
+@MainActor
+final class TerminalCoordinator: @preconcurrency TerminalViewDelegate {
+    weak var view: WorkspaceTerminalView?
 
     func sizeChanged(source: TerminalView, newCols: Int, newRows: Int) {
         view?.sizeChanged(source: source, newCols: newCols, newRows: newRows)
@@ -431,9 +619,7 @@ private final class TerminalCoordinator: @preconcurrency TerminalViewDelegate {
     func rangeChanged(source: TerminalView, startY: Int, endY: Int) {}
 
     func requestOpenLink(source: TerminalView, link: String, params: [String: String]) {
-        guard let url = URL(string: link), let scheme = url.scheme?.lowercased(),
-              ["https", "http"].contains(scheme), url.host() != nil else { return }
-        NSWorkspace.shared.open(url)
+        view?.openVisibleLink(link)
     }
 }
 

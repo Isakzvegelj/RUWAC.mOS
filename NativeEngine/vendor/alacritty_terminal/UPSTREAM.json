@@ -1,0 +1,52 @@
+{
+  "crate": "alacritty_terminal",
+  "version": "0.26.0",
+  "registry_archive_sha256": "bda177466b9524d59f1b12f0dd30b68696788e9992a7e959021c4a0ed96fcf59",
+  "license": "Apache-2.0",
+  "upstream": "https://crates.io/crates/alacritty_terminal/0.26.0",
+  "upstream_library_files_sha256": {
+    "Cargo.toml": "e4a1a74ec231718d54b6440f757b6eb4fb6841232006e49041e66ced6a69a58c",
+    "Cargo.toml.orig": "3b5368e9e5ce7f7f73374c89ad3fc7d0aef311a4729ec7e00363418fbeb6c42c",
+    "LICENSE-APACHE": "8884289e3969c089cd556c53fa1d3f51d86b29e52a8c1d660a55ce8292986910",
+    "README.md": "0dd7c6ea42dc74f2d1949ec0217e15ecf348d6194757bf3d97af22834aeea1ae",
+    "src/event.rs": "e76c212f36bbfc43ea037a825dbc9c5b1174f5836fe8b69dfd158aadf3fc4048",
+    "src/event_loop.rs": "6da2897b76d8c0e7f989daa1463fd6fdeb3469a0a63e0c6ba703a9562663163c",
+    "src/index.rs": "46908b68508f4e4ea90313f0536a88c357f2d17ad211b14d44b7f92dfdaa4402",
+    "src/lib.rs": "b9cae8ed53a4be8f738111f8727dd86218e66c88df38f32f4904e56651a2bee1",
+    "src/selection.rs": "0d1373577602646e84a4ab3448c65ee181987327bdabceff3c827e76dd9bd0d8",
+    "src/sync.rs": "4410fbae64e8f80321b3569a1495fb323e3319812c441f9eac54048c65ff93fb",
+    "src/thread.rs": "e2f9fdc5d950bbea6c710c7a974f2998127af6b434344c363afb38e849f86144",
+    "src/vi_mode.rs": "9810175da5658888fcc0116c4175ae1c42b0fab232499662f99fa113be4e232d",
+    "src/grid/mod.rs": "e523b4702a62c699461586955d54a441b86edc3c0f753a30c05493d75b2e2caa",
+    "src/grid/resize.rs": "a9a9a285ed28d75b547f86554174c192f74f2a0fb1b331f43a5d2433bcd5d9d7",
+    "src/grid/row.rs": "02e068ba66a2122e79c5b604b44f4e0b798cd385cfe5c65c32eb307ebd243d2a",
+    "src/grid/storage.rs": "4ddb8e6dd689d85cb3554fc99b52f343ae51855856fd7506227d6fbce270f49b",
+    "src/grid/tests.rs": "5f38819134540eeb0dff7047f57f5d06250ce59493839c66ec4cd56e43db62f8",
+    "src/term/cell.rs": "b3b0e1495c492cbc7970fdd470ee84d7321ebc00629db49429367eaef6cabdd2",
+    "src/term/color.rs": "ad2e33b60f397fe30e5e8f2dde2096bad8f5e256d464ba279cbda4a93cbbe224",
+    "src/term/mod.rs": "94be91817bec509ddb229fc83093fcbc044bd0929fb8758b236c939cb21df647",
+    "src/term/search.rs": "84e04c5f0da21009dbbcfc2f8033e322d6240c8d227028b5ce8a784f1c55ccaf",
+    "src/tty/mod.rs": "8cca30ba29cee2df84603f560a8d26624a48979d96d78f1b6729a470ff34d8a1",
+    "src/tty/unix.rs": "5fe56fe9357942df3aecdfcd3b19228325b60f7e2dffc99fcb23d7a15b3033ac",
+    "src/tty/windows/blocking.rs": "60121a65df120c4a227520d6672231c9e3c515cb75241241e6b37a0c5bc186ca",
+    "src/tty/windows/child.rs": "4782f173c639bff6891f474b068fee64b6e2ad411edabdf496bbfe6554ceb32e",
+    "src/tty/windows/conpty.rs": "62abd7e72af144ae1f1c359538e18cceaa97741382efa94e001f397510eef416"
+  },
+  "local_changes": {
+    "src/term/mod.rs": "Add read-only primary_grid accessor only",
+    "Cargo.toml": "Disable upstream unit/reference targets; large upstream test fixtures are retained in private evaluation cache, not this library source subset",
+    "src/grid/row.rs": "Add one transient checkpoint token per row, omitted from serialization and cloning",
+    "src/grid/storage.rs": "Clear checkpoint tokens on row mutation and reflow, and swap complete rows through the safe slice operation"
+  },
+  "patched_files_sha256": {
+    "src/term/mod.rs": "812c1f63f8d5eb27eea2b1d89437a0f1d5a5f8de5a0fff6a502baf8ee10ed4f5",
+    "Cargo.toml": "3cf52a7871518d4c9b7babcdd9c9d48f907bc9af9544e89caef69b38b3b2d5c5",
+    "src/tty/windows/mod.rs": "39a6f88afaf9bf2db72c1e46a2be443625236331099af8b256d77641ceb7852f",
+    "src/grid/row.rs": "491ade544aa432e715abbcfd02810fd6e13a851da3ba4d2303c154aa1d2db115",
+    "src/grid/storage.rs": "bbdb56ab002ffc5fdba934e0257b986f1546794465ab05d6cf9677033614f89e"
+  },
+  "original_patched_files_sha256": {
+    "src/tty/windows/mod.rs": "b08803dae0f192bc6737aff22992a37368ac505c7133554c495ffcacb4116733"
+  },
+  "privacy_patch": "Normalize two upstream example home paths in comments; executable behavior unchanged."
+}

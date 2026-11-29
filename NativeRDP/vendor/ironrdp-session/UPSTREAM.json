@@ -1,0 +1,24 @@
+{
+  "crate": "ironrdp-session",
+  "version": "0.11.0",
+  "repository": "https://github.com/Devolutions/IronRDP",
+  "commit": "11a0810cfbbabd8b8023875a05e3041216d4b01b",
+  "source": "Published registry crate 0.11.0",
+  "files": {
+    "Cargo.toml": "3a074fc01f502f21af564123bec3c450f699a1d62dd87ad41da4deffa404e518",
+    "LICENSE-APACHE": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+    "LICENSE-MIT": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3",
+    "README.md": "d27cc2a6af8688f1e4a085d9d0016dc7f2fc5a72ae1c12ff620eee445b01b6a6",
+    "src/active_stage.rs": "e16cf3d0eadf92c9803fadca39efad540e0d6eb8a19902ed0143175b7e24b97a",
+    "src/fast_path.rs": "6f617adab8e20101c93226b649ab90ba927f54305f741635412975211bade8d3",
+    "src/image.rs": "6cd63296ad583891daff4c0e611b04555c859ec349592cddeb521d2acd2bd3f2",
+    "src/lib.rs": "0c9b9a0b43ca73b31a8881dd5009c2c0b204c2cd47c7248935cd2727b6ffbe1f",
+    "src/macros.rs": "4a15eb608d63a38baffc2f26c55aec50639dcdde87956d6e2f65dcfab500f482",
+    "src/palette.rs": "24839cabc0d7985a684271bc8fdcbea079cad29d95899d35109234d4319cffd4",
+    "src/pointer.rs": "d587fdfa00e0eca80f0ac7c67e68ec3532fedfddca371480d3879436afa22620",
+    "src/rfx.rs": "aa49df5cd1cac0a5c23af97e48565f6402888afd58ce4fbd808e5f7db40b4c5b",
+    "src/x224/mod.rs": "302c51560d211a80b795a1616d9d3a9b2fc116af0a3d8e47fd58d931c08bdb87"
+  },
+  "patch": "Expose validated RGBA tile application independently of QOI while preserving cursor layering; redact SaveSessionInfo diagnostics containing reconnect cookies; accept monitor layout notifications without replacing canonical pixels",
+  "registry_archive_sha256": "3f1a5a20c24d8ebf47477f9f513201aeb894e7c7f779ea633ece65e42a9f0652"
+}

@@ -76,7 +76,11 @@ private final class PreviewTunnel {
         directory = root
         let control = root.appending(path: "ssh").path
         let ssh = Process()
-        ssh.executableURL = URL(filePath: "/usr/bin/ssh")
+        let launch = SSHCredentials.launch(for: machine)
+        ssh.executableURL = URL(filePath: launch.executable)
+        if !launch.environment.isEmpty {
+            ssh.environment = ProcessInfo.processInfo.environment.merging(launch.environment) { _, new in new }
+        }
         ssh.standardInput = FileHandle.nullDevice
         ssh.standardOutput = FileHandle.nullDevice
         ssh.standardError = FileHandle.nullDevice

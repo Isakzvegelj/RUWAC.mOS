@@ -1,0 +1,13 @@
+[package]
+license.workspace = true
+name = "ruwac-pty"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[features]
+test-support = []
+
+[dependencies]
+portable-pty.workspace = true
+libc.workspace = true

@@ -1,0 +1,40 @@
+[package]
+name = "ruwac-macos-rdp"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+[dependencies]
+ironrdp = { version = "=0.17.0", features = ["connector", "session", "graphics", "pdu", "cliprdr", "dvc", "displaycontrol", "svc"] }
+ironrdp-tokio = { version = "=0.10.0", features = ["reqwest-native-tls"] }
+ironrdp-cliprdr = "=0.7.0"
+ironrdp-core = "=0.2.0"
+ironrdp-egfx = "=0.3.0"
+ironrdp-cliprdr-format = "=0.2.0"
+libc = "=0.2.189"
+tokio = { version = "=1.53.3", features = ["rt", "net", "io-util", "time", "sync", "macros"] }
+native-tls = "=0.2.18"
+tokio-native-tls = "=0.3.1"
+x509-cert = "=0.2.5"
+png = "=0.18.0"
+sha2 = "=0.10.9"
+serde = { version = "=1.0.228", features = ["derive"] }
+serde_json = "=1.0.151"
+
+[dev-dependencies]
+ironrdp-server = { version = "=0.13.0", default-features = false, features = ["helper"] }
+async-trait = "0.1"
+anyhow = "1"
+bytes = "1"
+
+[profile.release]
+strip = true
+
+[patch.crates-io]
+ironrdp-pdu = { path = "vendor/ironrdp-pdu" }
+ironrdp-connector = { path = "vendor/ironrdp-connector" }
+ironrdp-egfx = { path = "vendor/ironrdp-egfx" }
+ironrdp-graphics = { path = "vendor/ironrdp-graphics" }
+ironrdp-session = { path = "vendor/ironrdp-session" }
+ironrdp-acceptor = { path = "vendor/ironrdp-acceptor" }

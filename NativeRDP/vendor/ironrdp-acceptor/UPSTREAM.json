@@ -1,0 +1,56 @@
+{
+  "crate": "ironrdp-acceptor",
+  "version": "0.10.0",
+  "registry_archive_sha256": "30885a3bdbd0fcf2b9aa27ae9298d8858b9e101c4ac795d3d47ff917efaee63f",
+  "license": "MIT OR Apache-2.0",
+  "upstream": "https://crates.io/crates/ironrdp-acceptor/0.10.0",
+  "original_files": [
+    {
+      "file": "Cargo.toml",
+      "sha256": "d374183a957446e3144b9f7838eeadd998a08871043997a133b1ed2b97c784e8"
+    },
+    {
+      "file": "README.md",
+      "sha256": "0f61323fcb807103943ef323cd11f2fe3287d382a683590f88375e213149c574"
+    },
+    {
+      "file": "LICENSE-APACHE",
+      "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+    },
+    {
+      "file": "LICENSE-MIT",
+      "sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3"
+    },
+    {
+      "file": "src/channel_connection.rs",
+      "sha256": "7fed4ecccc32581145cafa6d894a71e37d912e0f3cd3d559798a5d26cb07ad43"
+    },
+    {
+      "file": "src/connection.rs",
+      "sha256": "c6a8bda0ba0c2959687543c08f38e3a14991d87e2b77bf95096538f067cc24bf"
+    },
+    {
+      "file": "src/credssp.rs",
+      "sha256": "0a8cc43ea0f40613b738f17f439258f82f572dc166bb42d9cf80fe1f05b920ca"
+    },
+    {
+      "file": "src/finalization.rs",
+      "sha256": "88ba6263e4974f2d4aa24b644e75c52a1349eb29fb6841e687854f225445c49c"
+    },
+    {
+      "file": "src/lib.rs",
+      "sha256": "8be2030b90673cef57c2f63b6151788ef5d6e10a7936e693802aa8684078165e"
+    },
+    {
+      "file": "src/util.rs",
+      "sha256": "5d938a430798df0a2bc1bed3ad9ad8ba6b26d37af5e7c8dccd90fe2450846bbc"
+    }
+  ],
+  "patched_files": [
+    {
+      "file": "src/credssp.rs",
+      "sha256": "1fdd8cfcd6c3fa1c4ca8b21e20af65ab0bdee945f4e0c6a411239e97dda00c86"
+    }
+  ],
+  "patch": "Handle SSPI 0.22 fallible TSRequest sizing in the RDP test peer"
+}

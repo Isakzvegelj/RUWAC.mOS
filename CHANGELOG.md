@@ -1,0 +1,47 @@
+# Changelog
+
+## Unreleased
+
+## 0.4.92m6
+
+Mac source preview based on Fedora RUWAC 0.4.92, Apple build 28.
+
+- Authorize a saved SSH public key from Machines after reviewing the destination and fingerprint.
+- Add remote Linux RUWAC CLI setup in Machines and an opt-in update check before persistent agent launches.
+- Include reviewed Linux Secret Service passwords when importing a batch of Remmina profiles.
+- Copy a selected Remmina SSH or RDP password from an authenticated Linux keyring source into Keychain.
+- Manage nested network groups in Machines and opt into inherited connection, display, clipboard, and credential settings.
+- Integrate Fedora 0.4.92 checkpoint scrollback reuse and the updated RDP authentication dependencies.
+- Check public-key SSH login from Machines and add reviewed SSH endpoints to RDP-only profiles.
+- Review and import a selection or folder of Remmina profiles in one undoable Machines edit. The review shows duplicates and skipped files.
+- Align the native Files helper lockfile with the Fedora 0.4.91 engine for locked builds.
+- Open terminal scrollback in selection mode from the terminal context menu or the Workspace menu.
+- Undo or redo the last edit in Machines, including removing or importing a profile. Existing connections and Keychain entries stay in place.
+- Open the updated engine in a separate Mac workspace from the Workspace menu and reuse that workspace on repeated requests.
+- Add compact tabs, two tab rows, contextual shortcut hints, and a window-local Map Keys mode for terminal and RDP input.
+- Discover stopped sessions in Local Sessions and open their saved history on demand.
+- Reopen saved terminal views from their original engine checkpoints after shutdown. Restored output is read-only until the user explicitly starts a new terminal.
+- Route new Mac terminals to the installed or newer engine revision while preserving existing sockets, processes, and workspace routes.
+- Retain the final terminal output and provide actions to recreate, open a new terminal, or replace the ended view in place.
+- Recognize the current Codex composer so PNGs can be added to a draft in local and nested RUWAC terminals.
+- Open local terminal file paths and labeled links with Control-click or Command-click. Web links remain available in SSH terminals.
+- Connected the bundled GUI commands to the native Mac app. Requested sessions and separate engine workspaces open on their selected socket without replacing the regular workspace layout.
+- Route new Mac terminals to the current engine while preserving existing work. Local Sessions lists both engines, and saved terminal views reopen on the engine that owns the session.
+- Added a Sizing Control button for local shared terminals and a takeover confirmation that expires when ownership changes.
+- Added controller-owned sizing to the Mac Sessions view. New attachments start as viewers, and an attached terminal can explicitly take or release control of the shared grid.
+- Added GNOME Remote Login and Desktop Sharing profiles with one connection per endpoint across Mac windows. A replacement waits for the previous helper to exit before connecting.
+- Added Linux RDP mouse-selection sharing over verified SSH, with GNOME connection approval and confirmation before forwarding a middle click.
+- Added a cancellable image handoff to the active draft in a nested local RUWAC terminal.
+- Added PNG and clipboard-image attachment to Codex and Claude Code drafts in local and SSH RUWAC sessions.
+- Integrated the Fedora 0.4.91 terminal render revision fix and labeled the Mac port 0.4.91m1.
+- Added a RUWAC terminal selection for middle-click and Paste Selection, with opt-in same-user offers to the foreground window and an independent macOS clipboard.
+- Added saved-layout actions for additive open, explicit restore, and opening in a new window. Live views keep their sessions and connections, and retrying a lifecycle request with the same key reuses its original result.
+- Connected the bundled CLI to the Mac workspace for view and host discovery, layout events, named workspaces, and separately authorized focus and Remote Desktop controls.
+- Ported resumable SFTP and recoverable staged rsync from the Fedora 0.4.87 reference. Added a direct Files tab, progress, pause and pending-job recovery.
+- Added moving live terminal, Remote Desktop, and Files views or complete split tab layouts between Mac windows.
+- Added drag-based window moves and restoration of detached workspace windows and their split layouts on relaunch.
+- Added the Option-M Machines library with separate SSH and RDP settings, groups, search, favorites, recent connections, and Remmina import preview.
+- Ported the Fedora terminal engine to macOS for persistent local and SSH terminals and added opt-in remote Codex, Claude Code, and Kimi installers.
+- Added nested split views, named workspaces and window restoration for persistent terminal and remote connection tabs.
+- Added embedded Remote Desktop with endpoint certificate review, Keychain credentials, dynamic sizing, five clipboard policies, and GNOME sign-in assistance.
+- Added Keychain support for SSH identity passphrases and per-endpoint passwords, plus SSH uploads, guarded text editing, renaming, and empty folder creation and removal.

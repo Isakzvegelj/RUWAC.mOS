@@ -1,35 +1,18 @@
 import Foundation
 
-struct Machine: Identifiable, Codable, Hashable, Sendable {
-    var id = UUID()
-    var name = ""
-    var host = ""
-    var user = ""
-    var port: Int?
-    var executable = "ruwac"
+enum TerminalSizingPolicy: String, Sendable {
+    case legacy = "legacy_minimum"
+    case controllerOwned = "controller_owned"
+}
 
-    static let example = Machine(id: UUID(uuidString: "AFA0A717-58D6-43E2-9D1F-FAFC0B35A932")!, name: "Sample workspace")
-    var isExample: Bool { id == Self.example.id }
+struct TerminalSizingStatus: Decodable, Equatable, Sendable {
+    let session: String
+    let rows: Int
+    let cols: Int
+    let controllerPresent: Bool
 
-    func validate() throws {
-        guard !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-              host.range(of: #"\A[A-Za-z0-9_][A-Za-z0-9_.:-]{0,252}\z"#, options: .regularExpression) != nil,
-              user.isEmpty || user.range(of: #"\A[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}\z"#, options: .regularExpression) != nil,
-              port.map((1...65_535).contains) ?? true,
-              executable == "ruwac" || (executable.hasPrefix("/") && executable.utf8.count <= 1_024 &&
-                  !executable.utf8.contains(0) && !executable.contains(where: \.isNewline)) else {
-            throw DesktopError.invalidMachine
-        }
-    }
-
-    func sshArguments(interactive: Bool = false) throws -> [String] {
-        try validate()
-        var args = [interactive ? "-tt" : "-T", "-o", "StrictHostKeyChecking=yes",
-                    "-o", "UpdateHostKeys=no", "-o", "BatchMode=yes", "-o", "ForwardAgent=no",
-                    "-o", "ForwardX11=no", "-o", "ClearAllForwardings=yes", "-o", "ConnectTimeout=7"]
-        if let port { args += ["-p", String(port)] }
-        if !user.isEmpty { args += ["-l", user] }
-        return args + ["--", host]
+    enum CodingKeys: String, CodingKey {
+        case session, rows, cols, controllerPresent = "controller_present"
     }
 }
 
@@ -39,11 +22,23 @@ struct DesktopSession: Decodable, Identifiable, Hashable, Sendable {
     let engine: String?
     let socket: String?
     let sizePolicy: String?
+    let dormant: Bool?
 
+    init(sessionID: String, name: String, engine: String?, socket: String?, sizePolicy: String?, dormant: Bool? = nil) {
+        self.sessionID = sessionID
+        self.name = name
+        self.engine = engine
+        self.socket = socket
+        self.sizePolicy = sizePolicy
+        self.dormant = dormant
+    }
+
+    var isDormant: Bool { dormant == true }
     var id: String { "\(socket ?? "")\u{0}\(sessionID)" }
+    var usesControllerSizing: Bool { sizePolicy == TerminalSizingPolicy.controllerOwned.rawValue }
 
     enum CodingKeys: String, CodingKey {
-        case sessionID = "id", name, engine, socket = "engine_socket", sizePolicy = "size_policy"
+        case sessionID = "id", name, engine, socket = "engine_socket", sizePolicy = "size_policy", dormant
     }
 }
 
@@ -97,11 +92,21 @@ protocol DesktopCommand: Sendable {
 
 struct DesktopClient: Sendable {
     let command: any DesktopCommand
+    private let listSiblingEngines: Bool
+    private let commandForLocalSocket: (@Sendable (String) -> any DesktopCommand)?
+
+    init(command: any DesktopCommand, listSiblingEngines: Bool = true,
+         commandForLocalSocket: (@Sendable (String) -> any DesktopCommand)? = nil) {
+        self.command = command
+        self.listSiblingEngines = listSiblingEngines
+        self.commandForLocalSocket = commandForLocalSocket
+    }
 
     func sessions(on machine: Machine) async throws -> [DesktopSession] {
         if machine.isExample { return [Self.demoSession] }
         // The CLI aggregates live engines and annotates their socket paths where needed.
-        let reply = try await command.run(invocation(machine, remote: [machine.executable, "-ls", "--json"]), input: nil)
+        let options = machine.isLocal && listSiblingEngines ? ["-ls", "--json", "--all-engines"] : ["-ls", "--json"]
+        let reply = try await command.run(invocation(machine, remote: [machine.executable] + options), input: nil)
         let rows = try decode(Envelope<[DesktopSession]>.self, from: reply).value()
         guard Set(rows.map(\.id)).count == rows.count else { throw DesktopError.invalidReply }
         return rows
@@ -142,11 +147,39 @@ struct DesktopClient: Sendable {
         return snapshot
     }
 
-    func createSession(named name: String, on machine: Machine) async throws {
-        guard !machine.isExample, !name.isEmpty, name.utf8.count <= 256, !name.contains(where: \.isNewline), !name.utf8.contains(0) else {
-            throw DesktopError.invalidTarget
+    @discardableResult
+    func createSession(named name: String, on machine: Machine, arguments: [String]? = nil,
+                       sizePolicy: TerminalSizingPolicy = .legacy, socket: String? = nil) async throws -> String {
+        guard !machine.isExample else { throw DesktopError.invalidTarget }
+        try Self.requireSessionName(name)
+        if machine.isLocal, socket == nil {
+            _ = try await command.run(["start"], input: nil)
         }
-        let _: Created = try await request("session.create", params: ["name": name], on: machine)
+        var parameters: [String: Any] = ["name": name]
+        if let arguments { parameters["argv"] = arguments }
+        if sizePolicy == .controllerOwned {
+            let features: Capabilities = try await request("capabilities", params: [:], on: machine, socket: socket)
+            guard features.controllerOwnedSizing == 1 else {
+                throw DesktopError.failed("This RUWAC engine does not support controller-owned sizing.")
+            }
+            parameters["size_policy"] = sizePolicy.rawValue
+        }
+        let created: Created = try await request("session.create", params: parameters, on: machine, socket: socket)
+        try Self.requireID(created.session, kind: "session")
+        return created.session
+    }
+
+    func sizingStatus(for session: DesktopSession, on machine: Machine) async throws -> TerminalSizingStatus {
+        try Self.requireID(session.sessionID, kind: "session")
+        if machine.isExample {
+            return TerminalSizingStatus(session: session.sessionID, rows: 24, cols: 80, controllerPresent: false)
+        }
+        let status: TerminalSizingStatus = try await request("session.size", params: ["session": session.sessionID],
+                                                              on: machine, socket: session.socket)
+        guard status.session == session.sessionID, status.rows > 0, status.cols > 0 else {
+            throw DesktopError.invalidReply
+        }
+        return status
     }
 
     func createWindow(in session: DesktopSession, on machine: Machine) async throws {
@@ -158,36 +191,54 @@ struct DesktopClient: Sendable {
     func terminalArguments(for route: PaneRoute, on machine: Machine) throws -> [String] {
         try Self.requireID(route.session.sessionID, kind: "session")
         try Self.requireID(route.window.id, kind: "window")
+        if let socket = route.session.socket { try Self.requireSocketPath(socket) }
         let remote = try remoteArguments(machine, socket: route.session.socket,
             command: ["attach", "--session", route.session.sessionID, "--window", route.window.id, "--viewer"])
         return try invocation(machine, remote: remote, interactive: true)
     }
 
-    private func request<Value: Decodable>(
+    func request<Value: Decodable>(
         _ method: String, params: [String: Any], on machine: Machine, socket: String? = nil
     ) async throws -> Value {
         let id = UUID().uuidString
         let input = try JSONSerialization.data(withJSONObject: ["version": 0, "id": id, "method": method, "params": params])
         let remote = try remoteArguments(machine, socket: socket, command: ["request"])
-        let data = try await command.run(invocation(machine, remote: remote), input: input)
+        let transport: any DesktopCommand
+        if machine.isLocal, let socket, let commandForLocalSocket {
+            try Self.requireSocketPath(socket)
+            transport = commandForLocalSocket(socket)
+        } else {
+            transport = command
+        }
+        let data = try await transport.run(invocation(machine, remote: remote), input: input)
         let reply = try decode(Envelope<Value>.self, from: data)
         guard reply.id == id else { throw DesktopError.invalidReply }
         return try reply.value()
     }
 
-    private func remoteArguments(_ machine: Machine, socket: String?, command: [String]) throws -> [String] {
-        guard let socket else { return [machine.executable] + command }
-        guard socket.hasPrefix("/"), socket.utf8.count <= 1_024,
-              !socket.contains(where: \.isNewline), !socket.utf8.contains(0) else { throw DesktopError.invalidTarget }
+    func remoteArguments(_ machine: Machine, socket: String?, command: [String]) throws -> [String] {
+        guard !machine.isLocal, let socket else { return [machine.executable] + command }
+        try Self.requireSocketPath(socket)
         return [machine.executable, "--socket", socket] + command
+    }
+
+    static func requireSessionName(_ name: String) throws {
+        guard !name.isEmpty, name.utf8.count <= 256, !name.contains(where: \.isNewline), !name.utf8.contains(0) else {
+            throw DesktopError.invalidTarget
+        }
+    }
+
+    static func requireSocketPath(_ socket: String) throws {
+        guard socket.hasPrefix("/"), Machine.singleLine(socket, limit: 1_024) else { throw DesktopError.invalidTarget }
     }
 
     static func quote(_ value: String) -> String {
         "'" + value.replacingOccurrences(of: "'", with: "'\\''") + "'"
     }
 
-    private func invocation(_ machine: Machine, remote: [String], interactive: Bool = false) throws -> [String] {
-        try machine.sshArguments(interactive: interactive) + [remote.map(Self.quote).joined(separator: " ")]
+    func invocation(_ machine: Machine, remote: [String], interactive: Bool = false) throws -> [String] {
+        if machine.isLocal { return Array(remote.dropFirst()) }
+        return try machine.sshArguments(interactive: interactive, allowPrompt: interactive) + [remote.map(Self.quote).joined(separator: " ")]
     }
 
     private func decode<Value: Decodable>(_ type: Value.Type, from data: Data) throws -> Value {
@@ -195,7 +246,7 @@ struct DesktopClient: Sendable {
         return value
     }
 
-    private static func requireID(_ value: String, kind: String) throws {
+    static func requireID(_ value: String, kind: String) throws {
         guard value.range(of: "\\A\(kind)_[a-f0-9]{32}\\z", options: .regularExpression) != nil else {
             throw DesktopError.invalidTarget
         }
@@ -233,6 +284,10 @@ struct DesktopClient: Sendable {
     }
 
     private struct Refusal: Decodable { let code: String }
+    private struct Capabilities: Decodable {
+        let controllerOwnedSizing: Int?
+        enum CodingKeys: String, CodingKey { case controllerOwnedSizing = "controller_owned_sizing" }
+    }
     private struct Created: Decodable { let session: String }
     private struct CreatedWindow: Decodable { let window: String }
 

@@ -1,0 +1,31 @@
+{
+  "crate": "ironrdp-connector",
+  "version": "0.10.0",
+  "source": "https://crates.io/crates/ironrdp-connector/0.10.0",
+  "repository": "https://github.com/Devolutions/IronRDP",
+  "commit": "11a0810cfbbabd8b8023875a05e3041216d4b01b",
+  "crate_sha256": "d5898b3f1fcaca0f9b923b1463e158aeb64dfdec4ac361b7c086492466ff341c",
+  "license": "MIT OR Apache-2.0",
+  "modified_files": [
+    "Cargo.toml",
+    "src/connection.rs",
+    "src/connection_finalization.rs",
+    "src/credssp.rs",
+    "src/lib.rs"
+  ],
+  "files": {
+    "Cargo.toml": "d05f2ea1edd204ec8ed834345696f32f192acf43a8ee505c190168d7b4e867f0",
+    "LICENSE-APACHE": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+    "README.md": "e7708a2b586be3fda1c2afb79ec3f37eceaf43c5a48d56ede5e274e0f3e7415c",
+    "RUWAC-PATCH.md": "f0de508d9ceb3951c51ef77e05be9060c91ca252fd14a544a744b66333a2d496",
+    "src/channel_connection.rs": "8ddf602adfcfcc61788f1ed8394ce6053ec6b02c9611c328c5fa675db665586e",
+    "src/connection.rs": "f409c5c1d8747daa2f08a6ae7c3454a34e00ba61379ecc193f672864e4702206",
+    "src/connection_activation.rs": "bf78b48e03cbac0f2ae7317486780ece0fc5f2b47fd837277ee9fb1d44083c06",
+    "src/connection_finalization.rs": "d2437add042d2aa4b95256dd85dd177751e79a437d372938c34a0ccf44857e71",
+    "src/credssp.rs": "53264f8c63801a69fd897cbd7cd723a626551d8b6c0f04c54c6f2782768538b4",
+    "src/lib.rs": "d9c0de71d5fa8636ccadc8cfb3258c96805558c1deccbd33b8f9b7e29a30cbbe",
+    "src/license_exchange.rs": "f8aee6d84c4f2ba8d9b16a6cc1a771c499c4351ca9e4fa7503a9bb26cc536536",
+    "src/macros.rs": "c49c7e1970d185bb9b12e9a09ccf00a1af294aa0fd6772d6650479194143d848",
+    "src/server_name.rs": "3b3eac5928f003ef6490ba608917dea4ebeb2e13f673206d464d41698a21987a"
+  }
+}
