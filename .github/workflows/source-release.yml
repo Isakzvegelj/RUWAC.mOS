@@ -2,6 +2,8 @@ name: Publish Mac source preview
 
 on:
   push:
+    branches: [main]
+    paths: ['.github/workflows/source-release.yml']
     tags:
       - 'v[0-9]+.[0-9]+.[0-9]+m[1-9]*'
 
@@ -16,16 +18,31 @@ jobs:
       contents: write
     env:
       GH_REPO: ${{ github.repository }}
-      TAG: ${{ github.ref_name }}
+      REF_NAME: ${{ github.ref_name }}
+      REF_TYPE: ${{ github.ref_type }}
     steps:
       - name: Publish source prerelease
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
-          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+m[1-9][0-9]*$ ]]
-          if gh release view "$TAG" --json tagName >/dev/null 2>&1; then
+          version_pattern='^v[0-9]+\.[0-9]+\.[0-9]+m[1-9][0-9]*$'
+          if [[ "$REF_TYPE" == tag ]]; then
+            tag="$REF_NAME"
+          else
+            # Recover a missing prerelease when this workflow is updated.
+            tag=$(gh api --paginate "repos/$GH_REPO/git/matching-refs/tags/v" --jq '.[].ref' |
+              sed 's|^refs/tags/||' | grep -E "$version_pattern" | sort -V | tail -n 1)
+          fi
+          [[ "$tag" =~ $version_pattern ]]
+          if gh release view "$tag" --json tagName >/dev/null 2>&1; then
             exit 0
           fi
-          gh release create "$TAG" --verify-tag --notes-from-tag --prerelease --latest=false \
-            --title "RUWAC for macOS ${TAG#v} Source Preview"
+          object=$(gh api "repos/$GH_REPO/git/ref/tags/$tag" --jq '.object | select(.type == "tag") | .sha')
+          [[ "$object" =~ ^[0-9a-f]{40}$ ]]
+          notes=$(mktemp)
+          trap 'rm -f "$notes"' EXIT
+          gh api "repos/$GH_REPO/git/tags/$object" --jq '.message' > "$notes"
+          test -s "$notes"
+          gh release create "$tag" --verify-tag --notes-file "$notes" --prerelease --latest=false \
+            --title "RUWAC for macOS ${tag#v} Source Preview"
