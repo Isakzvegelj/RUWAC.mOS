@@ -27,6 +27,12 @@ Use a disposable Fedora guest with a dedicated non-root account named `fixture`,
 
 Run `bash -s < Tests/Fixtures/fedora-secret-service.sh` through the guest's verified SSH session. The script creates a generated Unicode credential and four synthetic profiles, then prints a JSON object with `remoteDirectory` and `expectedSHA256`. Save it privately and add the loopback SSH `port` as a number, along with absolute `identityFile` and `knownHostsFile` paths. Point `scripts/verify-macos.py` at the file with `--fedora-secret-service`. The receipt requires successful native retrieval and refusals for a missing item, an unreviewed account and a symlink. It binds the helper digest across the tested, built and archived apps. The ordinary suite also protects destination checks, import bookkeeping and generated failure cases. A real Fedora user bus and a disposable keyring establish migration from Fedora without using a personal keyring or a production endpoint.
 
+## Fedora GNOME Remote Desktop acceptance
+
+Configure Fedora's GNOME Remote Desktop headless RDP service for a disposable graphical user session with a generated `fixture` login and certificate. Use a loopback port forwarded over host-key-pinned SSH. Retrieve the guest certificate through that SSH connection and keep the credentials, fingerprints and fixture descriptor outside the repository.
+
+Pass `--fedora-gnome-rdp` a private JSON object with the numeric loopback `port`, `certificateSHA256` as lowercase hexadecimal over the certificate's DER bytes, and the absolute `passwordFile` path. Use a single-line generated password. The native check compares the certificate review with the independently retrieved digest, authenticates over TLS and NLA, moves the same live AppKit view between two windows, and checks that the connection returns a resized framebuffer after the move. The receipt identifies the exact tested worker. Keep input, clipboard, Windows interoperability and GNOME Remote Login observations scoped to the actual scenarios exercised separately.
+
 ## Distribution
 
 The verifier creates and re-opens an ad-hoc development archive. A normal user installation has separate Developer ID, notarization, Gatekeeper, signed archive and Homebrew acceptance. Preserve the existing cask and distribution identities until their verified replacement. Repository-only verification changes preserve the application version and build number.

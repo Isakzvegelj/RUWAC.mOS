@@ -178,6 +178,10 @@ def verify(args):
                 if not args.fedora_secret_service.is_file():
                     raise ValueError("The private Fedora Secret Service fixture descriptor is missing.")
                 test_env["TEST_RUNNER_RUWAC_FEDORA_SECRET_SERVICE_FIXTURE"] = str(args.fedora_secret_service)
+            if args.fedora_gnome_rdp:
+                if not args.fedora_gnome_rdp.is_file():
+                    raise ValueError("The private Fedora GNOME RDP fixture descriptor is missing.")
+                test_env["TEST_RUNNER_RUWAC_FEDORA_GNOME_RDP_FIXTURE"] = str(args.fedora_gnome_rdp)
             try:
                 native_log = run("app-tests", xcode + [
                     "test", "-destination", f"platform=macOS,arch={arch}", "-derivedDataPath", str(output / "debug"),
@@ -198,6 +202,8 @@ def verify(args):
                           "deliversOnlyTheConfirmedMousePairToTheAuthenticatedRDPServer"]
         if args.fedora_secret_service:
             required_tests.append("retrievesTheReviewedCredentialFromFedoraSecretService")
+        if args.fedora_gnome_rdp:
+            required_tests.append("movesLiveFedoraGNOMEDesktopAndReceivesAnotherFrame")
         for name in required_tests:
             if not re.search(r"Test " + name + r"\([^\n]*\) passed", tested):
                 raise RuntimeError(f"Required fixture produced no passing test: {name}")
@@ -280,6 +286,10 @@ def verify(args):
         receipt["fedora_secret_service"] = {"transport": "host-key-pinned OpenSSH to a disposable Fedora guest",
                                            "helper_sha256": tested_helper,
                                            "test": "retrievesTheReviewedCredentialFromFedoraSecretService"}
+    if args.fedora_gnome_rdp:
+        receipt["fedora_gnome_rdp"] = {"server": "GNOME Remote Desktop in a disposable Fedora guest",
+                                      "tested_worker_sha256": hash_file(tested_app / "Contents/Helpers/ruwac-macos-rdp"),
+                                      "test": "movesLiveFedoraGNOMEDesktopAndReceivesAnotherFrame"}
     (output / "receipt.json").write_text(json.dumps(receipt, indent=2) + "\n")
     print("Verified committed source and development archive; wrote receipt.json", flush=True)
 
@@ -322,6 +332,8 @@ if __name__ == "__main__":
     parser.add_argument("--previous-engine", type=lambda value: Path(value).resolve())
     parser.add_argument("--fedora-secret-service", type=lambda value: Path(value).resolve(),
                         help="Require native credential retrieval against an isolated Fedora guest descriptor.")
+    parser.add_argument("--fedora-gnome-rdp", type=lambda value: Path(value).resolve(),
+                        help="Require native RDP view and resize verification against a Fedora GNOME guest.")
     try:
         verify(parser.parse_args())
     except (ValueError, RuntimeError, subprocess.SubprocessError, OSError) as error:

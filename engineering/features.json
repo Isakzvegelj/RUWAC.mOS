@@ -1,5 +1,5 @@
 {
-  "revision": "mac-acceptance-7",
+  "revision": "mac-acceptance-8",
   "features": [
     {
       "id": "C01",
@@ -196,7 +196,8 @@
       ],
       "status": "fixture-verified",
       "tests": [
-        "NativeRDP/tests/loopback.py"
+        "NativeRDP/tests/loopback.py",
+        "Tests/WorkspaceInventoryTests.swift"
       ]
     },
     {

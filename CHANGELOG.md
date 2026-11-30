@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add opt-in live Fedora GNOME Remote Desktop verification for the native window move and subsequent resize.
+
 - Add optional native acceptance against an actual Fedora Secret Service through host-key-pinned OpenSSH.
 
 ## 0.4.94m4

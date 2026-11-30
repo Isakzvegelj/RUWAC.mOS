@@ -620,6 +620,66 @@ struct WorkspaceInventoryTests {
         #expect(throws: DesktopError.invalidTarget) { try installed.socket(for: "../control.sock") }
     }
 
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["RUWAC_FEDORA_GNOME_RDP_FIXTURE"] != nil))
+    func movesLiveFedoraGNOMEDesktopAndReceivesAnotherFrame() async throws {
+        let filename = try #require(ProcessInfo.processInfo.environment["RUWAC_FEDORA_GNOME_RDP_FIXTURE"])
+        let descriptor = try JSONDecoder().decode(FedoraGNOMEFixture.self, from: Data(contentsOf: URL(filePath: filename)))
+        try #require((1024...65535).contains(descriptor.port))
+        try #require(Machine.syntax(descriptor.certificateSHA256, #"\A[0-9a-f]{64}\z"#))
+        let credentials = try String(contentsOf: URL(filePath: descriptor.passwordFile), encoding: .utf8)
+        let password = credentials.trimmingCharacters(in: .newlines)
+        let pin = "pin-sha256:\(descriptor.certificateSHA256)@\(descriptor.port):127.0.0.1"
+        var settings = RDPPreferences(host: "127.0.0.1", port: descriptor.port, username: "fixture",
+                                      display: .fit, reconnect: false, server: .gnomeDesktopSharing)
+        let machine = Machine(name: "Generated Fedora GNOME", details: MachineDetails(connection: .remoteDesktop, rdp: settings))
+        let tab = WorkspaceTab(title: "Generated Fedora GNOME", icon: "display", content: .remoteDesktop(machine, autoConnect: false))
+        let worker = try #require(tab.state.desktop)
+        defer { worker.close() }
+        let source = WorkspaceInventory()
+        let target = WorkspaceInventory(detached: true)
+        source.adopt(tab)
+        source.selected = tab.id
+        let (first, firstMount) = testWindow()
+        let (second, secondMount) = testWindow()
+        defer { first.close(); second.close() }
+        firstMount.mount(tab, owner: source.id, active: true)
+        let originalView = tab.hostingView
+
+        try worker.start(settings: settings, password: password, width: 960, height: 720)
+        let review = try await waitUntil { worker.certificate }
+        #expect(review.token == pin)
+        #expect(worker.frame == nil)
+        settings.trust = pin
+        try worker.start(settings: settings, password: password, width: 960, height: 720)
+        let initial = try await waitUntil { worker.phase == "connected" ? worker.frame : nil }
+        #expect(initial.width == 960 && initial.height == 720)
+        let generation = worker.transportGeneration
+        let updates = worker.decodedUpdates
+
+        try #require(source.move(.tab(tab.id), to: target))
+        secondMount.mount(tab, owner: target.id, active: true)
+        firstMount.unmount()
+        first.close()
+        #expect(tab.hostingView === originalView)
+        #expect(originalView.window === second)
+        #expect(worker.isRunning && worker.transportGeneration == generation)
+        worker.send(["kind": "resize", "width": 800, "height": 600, "scale": 100])
+        let resized = try await waitUntil { () -> CGImage? in
+            guard worker.phase == "connected", let frame = worker.frame,
+                  frame.width == 800, frame.height == 600 else { return nil }
+            return frame
+        }
+        #expect(resized.width == 800 && resized.height == 600)
+        #expect(worker.decodedUpdates > updates)
+        #expect(tab.hostingView.window === second && tab.state.desktop === worker)
+    }
+
+    private struct FedoraGNOMEFixture: Decodable {
+        let port: Int
+        let certificateSHA256: String
+        let passwordFile: String
+    }
+
     private struct RDPFixturePorts: Decodable { let ports: [Int] }
 
     private func testWindow() -> (NSWindow, WorkspacePaneMount) {
