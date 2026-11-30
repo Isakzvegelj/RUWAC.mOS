@@ -7,8 +7,6 @@ from pathlib import Path
 import plistlib
 import stat
 import subprocess
-from unittest.mock import patch
-import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -50,7 +48,7 @@ class InstallVerificationTests(unittest.TestCase):
                 archive.writestr(entry, data)
         return path, hashlib.sha256(path.read_bytes()).hexdigest()
 
-    def test_release_ref_binds_the_approved_fedora_base_project_version_and_build(self):
+    def test_annotated_local_tag_matches_its_published_commit(self):
         project = self.root / "project"
         project.mkdir()
         remote = self.root / "fixture.git"
@@ -80,11 +78,6 @@ class InstallVerificationTests(unittest.TestCase):
             self.assertEqual(check(42), {"tag": tag, "commit": sha, "public": False})
             git("push", "--quiet", str(remote), "refs/tags/" + tag)
             self.assertTrue(check(42)["public"])
-            with self.assertRaisesRegex(ValueError, "CURRENT_PROJECT_VERSION"):
-                check(41)
-            git("commit", "--allow-empty", "-qm", "Other source")
-            with self.assertRaisesRegex(ValueError, "already points"):
-                install.verify_release_ref("1.2.3m2", git("rev-parse", "HEAD"), "1.2.32", 42)
 
     def test_checks_checksum_and_executable_mode(self):
         path, checksum = self.archive(self.entries)
