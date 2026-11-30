@@ -240,6 +240,7 @@ def verify(args):
     python("files-loopback", "NativeFiles/tests/loopback.py", binary_dir / "ruwac-macos-files", executables[0])
     python("rdp-loopback", "NativeRDP/tests/loopback.py", binary_dir / "ruwac-macos-rdp", rdp_peer)
     resources = app / "Contents/Resources/Resources"
+    python("fedora-copr-fixture", "Tests/Fixtures/copr_update.py", resources / "RemoteRUWACSetup.sh")
     python("providers-generated", "Tests/provider-launch-fixture.py",
            resources / "PersistentAgent.py", resources / "ProviderBootstrap.py")
     if args.previous_engine:

@@ -37,7 +37,16 @@ copr_update() {
     if rpm -q ruwac-desktop >/dev/null 2>&1; then packages+=(ruwac-desktop); fi
 
     if distribution_installed; then
-        dnf -q --refresh check-upgrade "--repo=$repo" "--setopt=$repo.skip_if_unavailable=0" ruwac
+        local state_dir='/usr/lib/sysimage/libdnf5'
+        local package_state="$state_dir/packages.toml"
+        local -a query=(dnf -q --refresh check-upgrade "--repo=$repo"
+                        "--setopt=$repo.skip_if_unavailable=0" "${packages[@]}")
+        # DNF5 may save system package state with root-only permissions.
+        if [[ ( -d "$state_dir" && ! -x "$state_dir" ) || ( -e "$package_state" && ! -r "$package_state" ) ]]; then
+            echo 'Checking the Fedora COPR package update as administrator (sudo may ask for your password).'
+            query=(sudo "${query[@]}")
+        fi
+        "${query[@]}"
         status=$?
         case "$status" in
             0) echo 'RUWAC: COPR package is current.'; return 0 ;;

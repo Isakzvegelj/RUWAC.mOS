@@ -1,5 +1,5 @@
 {
-  "revision": "mac-acceptance-6",
+  "revision": "mac-acceptance-7",
   "features": [
     {
       "id": "C01",
@@ -148,6 +148,19 @@
         "Tests/SSHKeyAccessTests.swift",
         "Tests/SSHKeyAuthorizationTests.swift",
         "Tests/SSHHostShortcutsTests.swift"
+      ]
+    },
+    {
+      "id": "MAC-FEDORA-COPR",
+      "capability": "Opt-in Fedora COPR installation and upgrade through a pinned SSH route",
+      "platforms": [
+        "macOS",
+        "Fedora source"
+      ],
+      "status": "fixture-verified",
+      "tests": [
+        "Tests/RemoteRUWACSetupTests.swift",
+        "Tests/Fixtures/copr_update.py"
       ]
     },
     {

@@ -4,6 +4,11 @@
 
 - Add optional native acceptance against an actual Fedora Secret Service through host-key-pinned OpenSSH.
 
+## 0.4.94m4
+
+- Check Fedora COPR upgrades through sudo when DNF5 system package state requires administrator access.
+- Check both installed RUWAC packages for upgrades while restricting dependencies to Fedora repositories.
+
 ## 0.4.94m3
 
 - Send Dynamic Remote Desktop scaling updates when display density changes, even at the same window size.
