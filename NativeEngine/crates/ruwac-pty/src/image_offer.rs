@@ -471,9 +471,20 @@ mod tests {
     fn a_dead_producer_socket_can_be_replaced_under_the_lock() {
         let root = Root::new();
         let path = root.socket();
-        let old = UnixListener::bind(&path).unwrap();
-        fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
-        drop(old);
+        // Other PTY tests can fork while the suite runs. Create the old
+        // listener outside this process so those children cannot inherit it.
+        let producer = std::process::Command::new(crate::fixture_python())
+            .arg("-c")
+            .arg(r#"import os, socket, sys
+with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as listener:
+    listener.bind(sys.argv[1])
+    os.chmod(sys.argv[1], 0o600)
+    listener.listen()
+"#)
+            .arg(&path)
+            .status()
+            .unwrap();
+        assert!(producer.success(), "the fixture socket producer must exit");
         let offer = Offer::in_directory(&root.0, Process::current().unwrap()).unwrap();
         let _claim = claim_in(&root.0).unwrap().unwrap();
         assert!(offer.accept(|| true).unwrap().is_some());

@@ -292,13 +292,14 @@ mod flow_control_tests {
     }
 }
 #[cfg(test)]
+fn fixture_python() -> String {
+    std::env::var("RUWAC_TEST_PYTHON").unwrap_or_else(|_| "python3".into())
+}
+
+#[cfg(test)]
 mod output_drain_tests {
     use super::*;
     use std::time::{Duration, Instant};
-
-    fn fixture_python() -> String {
-        std::env::var("RUWAC_TEST_PYTHON").unwrap_or_else(|_| "python3".into())
-    }
 
     #[test]
     fn drains_final_bytes_before_one_end_and_ignores_inherited_writer() {

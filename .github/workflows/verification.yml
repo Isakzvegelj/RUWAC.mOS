@@ -10,7 +10,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: mac-verification-${{ github.ref }}
+  # Preserve receipts for each published commit while canceling superseded PR runs.
+  group: mac-verification-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.sha }}
   cancel-in-progress: true
 
 jobs:
