@@ -36,4 +36,4 @@ Pass `--fedora-gnome-rdp` a private JSON object with the numeric loopback `port`
 
 ## Distribution
 
-The verifier creates and re-opens an ad-hoc development archive. A normal user installation has separate Developer ID, notarization, Gatekeeper, signed archive and Homebrew acceptance. Preserve the existing cask and distribution identities until their verified replacement. Repository-only verification changes preserve the application version and build number.
+The verifier creates and re-opens an ad-hoc development archive. A normal user installation has separate Developer ID, notarization, Gatekeeper, signed archive and Homebrew acceptance. For a distribution archive, the packager checks both slices of the app and its three helpers for Developer ID team continuity and hardened runtime. It repeats signing, notarization ticket and Gatekeeper checks on the extracted bundle, then compares the executable and plist bytes before exporting the checksum. Preserve the existing cask and distribution identities until their verified replacement. Repository-only verification changes preserve the application version and build number.
