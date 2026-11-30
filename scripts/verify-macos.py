@@ -402,6 +402,7 @@ def verify(args, checkpoint):
         raise RuntimeError("Packaged application and engine version disagree.")
 
     python("protocol-receiver", "Tests/Fixtures/protocol.py", engine)
+    python("image-staging", "Tests/Fixtures/image_stage.py", engine)
     with tempfile.TemporaryDirectory(prefix="rwfocus-", dir="/private/tmp") as focus_fixture:
         python("terminal-focus", "Tests/Fixtures/client_focus.py", "--binary", engine, "--evidence", focus_fixture)
     python("terminal-pty", "NativeEngine/tests/macos-session.py", engine)
