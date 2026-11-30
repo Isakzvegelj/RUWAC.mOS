@@ -167,6 +167,7 @@
     {
       "id": "MAC-FEDORA-COPR",
       "capability": "Opt-in Fedora COPR installation and upgrade through a pinned SSH route",
+      "acceptance": "Generated DNF5 transactions use the shared zvegelj/apps COPR, retain installed desktop scope and restrict dependencies to enabled Fedora repositories. Migration covers the earlier dedicated COPR and refused elevation. A live Fedora transaction is a separate check.",
       "platforms": [
         "macOS",
         "Fedora source"
