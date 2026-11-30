@@ -155,6 +155,7 @@ SetEnv PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin
                     relay.delay = 0
                     resumed = must_complete(run(binary, profile, state, "resume", id=jobs[0]["id"]))
                     assert 0 < resumed["receipt"]["resumed_from"] < source.stat().st_size, resumed
+                    assert "local_destination" not in resumed["receipt"]
                     assert remote.read_bytes() == source.read_bytes()
                     assert must_complete(run(binary, profile, state, "list"))["jobs"] == []
                     refused = run(binary, profile, state, "start", **arguments)
@@ -166,6 +167,7 @@ SetEnv PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin
                     jobs = must_complete(run(binary, profile, state, "list"))["jobs"]
                     resumed = must_complete(run(binary, profile, state, "resume", id=jobs[0]["id"]))
                     assert 0 < resumed["receipt"]["resumed_from"] < source.stat().st_size, resumed
+                    assert resumed["receipt"]["local_destination"] == str(restored.resolve())
                     assert restored.read_bytes() == source.read_bytes()
                     print("SFTP upload and download resumed from verified nonzero offsets; destination protection passed.")
 
@@ -175,12 +177,14 @@ SetEnv PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin
                     (local_tree / "empty").mkdir()
                     target_tree = root / "tree on server"
                     args = dict(local=str(local_tree), remote=str(target_tree), upload=True, overwrite=False)
-                    must_complete(run(binary, profile, state, "rsync", **args))
+                    uploaded = must_complete(run(binary, profile, state, "rsync", **args))
+                    assert "local_destination" not in uploaded["receipt"]
                     assert (target_tree / "quoted ' name").read_text() == "mac to server"
                     assert (target_tree / "empty").is_dir()
                     restored_tree = root / "tree returned"
-                    must_complete(run(binary, profile, state, "rsync", local=str(restored_tree),
-                                      remote=str(target_tree), upload=False, overwrite=False))
+                    downloaded = must_complete(run(binary, profile, state, "rsync", local=str(restored_tree),
+                                                   remote=str(target_tree), upload=False, overwrite=False))
+                    assert downloaded["receipt"]["local_destination"] == str(restored_tree.resolve())
                     assert (restored_tree / "quoted ' name").read_text() == "mac to server"
                     assert run(binary, profile, state, "rsync", **args)["kind"] == "error"
                     print("Staged rsync directory copies passed in both directions with a literal quoted file name.")

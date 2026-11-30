@@ -48,6 +48,8 @@ pub struct Receipt {
     pub sha256: String,
     pub bytes: u64,
     pub resumed_from: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub local_destination: Option<PathBuf>,
 }
 fn stopped(cancel: &AtomicBool) -> Result<(), String> {
     if cancel.load(Ordering::Relaxed) {
@@ -649,6 +651,7 @@ fn complete(
         sha256: job.sha256.clone(),
         bytes: job.source.size,
         resumed_from: offset,
+        local_destination: (!job.upload).then(|| job.local.clone()),
     })
 }
 fn execute(

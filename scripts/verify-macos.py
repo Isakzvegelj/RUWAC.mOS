@@ -163,7 +163,10 @@ def verify(args):
                                           str(ssh), str(rdp)], ssh / "ready", output / "ssh-app-fixture.log", env))
             resources.enter_context(peer([sys.executable, "-B", str(source / "Tests/ssh-key-authorization-fixture.py"),
                                           str(keys)], keys / "ready", output / "key-fixture.log", env))
-            test_env = {**env, "TEST_RUNNER_RUWAC_WINDOW_FIXTURE_PLIST": str(ssh / "preferences.plist"),
+            transfer_state = config / "transfer-state"
+            transfer_state.mkdir()
+            test_env = {**env, "TEST_RUNNER_XDG_STATE_HOME": str(transfer_state),
+                        "TEST_RUNNER_RUWAC_WINDOW_FIXTURE_PLIST": str(ssh / "preferences.plist"),
                         "TEST_RUNNER_RUWAC_WINDOW_FIXTURE_ACCEPTED": str(rdp / "accepted-marker-0.json"),
                         "TEST_RUNNER_RUWAC_KEY_AUTHORIZATION_FIXTURE": str(keys),
                         "TEST_RUNNER_RUWAC_SSH_JUMP_FIXTURE": "1", "TEST_RUNNER_RUWAC_REMMINA_CREDENTIAL_FIXTURE": "1"}
@@ -186,7 +189,7 @@ def verify(args):
                         print(f"XCTest summary unavailable: {error}", flush=True)
                 raise
         tested = native_log.read_text(errors="replace")
-        for name in ("opensSavedLayoutWithTheSameAuthenticatedRDPAndFilesViews",
+        for name in ("revealsOnlyVerifiedLocalDownloads", "opensSavedLayoutWithTheSameAuthenticatedRDPAndFilesViews",
                      "authorizesOnlyTheReviewedKeyThroughRealOpenSSH",
                      "deliversOnlyTheConfirmedMousePairToTheAuthenticatedRDPServer"):
             if not re.search(r"Test " + name + r"\([^\n]*\) passed", tested):

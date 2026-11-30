@@ -5,6 +5,7 @@ struct FilesWorkspace: View {
     let machine: Machine
     let transfers: FileTransfers
     let savedDirectory: (String) -> Void
+    let window: () -> NSWindow?
     @State private var directory: RemoteDirectory?
     @State private var path: String
     @State private var request: FileRequest
@@ -23,10 +24,11 @@ struct FilesWorkspace: View {
     private var busy: Bool { transfer || transfers.busy }
 
     init(machine: Machine, transfers: FileTransfers, startingAt path: String = "~",
-         savedDirectory: @escaping (String) -> Void = { _ in }) {
+         window: @escaping () -> NSWindow?, savedDirectory: @escaping (String) -> Void = { _ in }) {
         self.machine = machine
         self.transfers = transfers
         self.savedDirectory = savedDirectory
+        self.window = window
         _path = State(initialValue: path)
         _request = State(initialValue: FileRequest(path: path))
     }
@@ -97,7 +99,7 @@ struct FilesWorkspace: View {
                     Button("Cancel") { nameAction = nil }.keyboardShortcut(.cancelAction)
                     Button("Apply") {
                         let name = newName.trimmingCharacters(in: .whitespacesAndNewlines)
-                        guard validName(name) else {
+                        guard FileTransferPicker.validName(name) else {
                             transferIssue = "Enter a single file name."
                             return
                         }
@@ -180,27 +182,9 @@ struct FilesWorkspace: View {
     }
 
     private func download(_ entry: RemoteFile, in directory: RemoteDirectory, method: FileTransferCopy.Method) {
-        guard !busy else { return }
-        if method == .rsync && entry.directory {
-            let panel = NSOpenPanel()
-            panel.canChooseFiles = false
-            panel.canChooseDirectories = true
-            panel.prompt = "Choose Destination"
-            panel.begin { response in
-                guard response == .OK, let folder = panel.url else { return }
-                copy = FileTransferCopy(method: method, local: folder.appending(path: entry.name),
-                                        remote: directory.appending(entry.name), upload: false)
-            }
-            return
-        }
-        let panel = NSSavePanel()
-        panel.nameFieldStringValue = entry.name
-        panel.begin { response in
-            guard response == .OK, let target = panel.url else { return }
-            copy = FileTransferCopy(method: method, local: target,
-                                    remote: directory.appending(entry.name), upload: false)
-        }
+        presentPicker(.download(method, directory, entry))
     }
+
     private func edit(_ entry: RemoteFile, in directory: RemoteDirectory) {
         runTransfer(refresh: false) {
             let file = directory.appending(entry.name)
@@ -210,18 +194,17 @@ struct FilesWorkspace: View {
     }
 
     private func upload(in directory: RemoteDirectory, method: FileTransferCopy.Method) {
+        presentPicker(.upload(method, directory))
+    }
+
+    private func presentPicker(_ picker: FileTransferPicker) {
         guard !busy else { return }
-        let panel = NSOpenPanel()
-        panel.canChooseDirectories = method == .rsync
-        panel.allowsMultipleSelection = false
-        panel.begin { response in
-            guard response == .OK, let file = panel.url else { return }
-            guard validName(file.lastPathComponent) else {
-                transferIssue = "Choose a file or folder with a single-line name."
-                return
+        picker.present(picker.makePanel(), in: window) { outcome in
+            guard !busy else { return }
+            switch outcome {
+            case .success(let selected): copy = selected
+            case .failure(let error): transferIssue = error.localizedDescription
             }
-            copy = FileTransferCopy(method: method, local: file,
-                                    remote: directory.appending(file.lastPathComponent), upload: true)
         }
     }
 
@@ -240,7 +223,12 @@ struct FilesWorkspace: View {
                 Button("Pause") { transfers.pause() }.disabled(transfers.pausing)
             }.padding(8)
         } else if let message = transfers.issue ?? transfers.message {
-            Text(message).textSelection(.enabled).font(.caption).padding(8)
+            HStack {
+                Text(message).textSelection(.enabled).font(.caption)
+                if transfers.completedDownload != nil {
+                    Button("Show in Finder") { transfers.revealCompletedDownload() }
+                }
+            }.padding(8)
         }
     }
 
@@ -300,12 +288,6 @@ struct FilesWorkspace: View {
             } catch { transferIssue = error.localizedDescription }
         }
     }
-
-    private func validName(_ name: String) -> Bool {
-        !name.isEmpty && name != "." && name != ".." && !name.contains("/") &&
-            Machine.singleLine(name, limit: 255)
-    }
-
 }
 
 private struct FileTransferConfirmation: View {

@@ -1,3 +1,5 @@
+import AppKit
+import Darwin
 import Foundation
 import SwiftUI
 
@@ -83,6 +85,13 @@ final class FileTransfers {
             let jobs: [FileTransferJob]?
             let message: String?
             let directory: RemoteDirectory?
+            let receipt: Receipt?
+        }
+
+        struct Receipt: Decodable {
+            let localDestination: String?
+
+            enum CodingKeys: String, CodingKey { case localDestination = "local_destination" }
         }
     }
 
@@ -90,6 +99,7 @@ final class FileTransfers {
     private(set) var pausing = false
     private(set) var bytes: UInt64 = 0
     private(set) var jobs: [FileTransferJob] = []
+    private(set) var completedDownload: URL?
     var message: String?
     var issue: String?
     private var pipe: FileHandle?
@@ -104,6 +114,7 @@ final class FileTransfers {
     func start(_ action: Action, on machine: Machine, onCompletion: (@MainActor () -> Void)? = nil) {
         guard !busy else { return }
         message = nil
+        completedDownload = nil
         issue = nil
         bytes = 0
         pausing = false
@@ -114,6 +125,9 @@ final class FileTransfers {
                 let result = try await run(action, on: machine)
                 if let resultJobs = result.jobs { jobs = resultJobs }
                 if let id = action.completedJob { jobs.removeAll { $0.id == id } }
+                if let destination = result.receipt?.localDestination, destination.hasPrefix("/") {
+                    completedDownload = URL(filePath: destination)
+                }
                 message = result.message
                 onCompletion?()
             } catch {
@@ -121,6 +135,25 @@ final class FileTransfers {
                 else { issue = error.localizedDescription }
             }
         }
+    }
+
+    func revealCompletedDownload(select: ([URL]) -> Void = NSWorkspace.shared.activateFileViewerSelecting) {
+        guard let download = completedDownload, !busy else { return }
+        guard Self.isCurrentLocalDownload(download.path) else {
+            completedDownload = nil
+            issue = "The downloaded item is no longer available at that location."
+            return
+        }
+        select([download])
+    }
+
+    private static func isCurrentLocalDownload(_ path: String) -> Bool {
+        var item = stat()
+        guard lstat(path, &item) == 0 else { return false }
+        let kind = item.st_mode & S_IFMT
+        guard kind == S_IFREG || kind == S_IFDIR, let canonical = realpath(path, nil) else { return false }
+        defer { free(canonical) }
+        return String(cString: canonical) == path
     }
 
     func pause() {

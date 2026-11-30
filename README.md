@@ -1,6 +1,6 @@
 # RUWAC.mOS
 
-RUWAC for macOS uses the Fedora terminal engine, Remote Desktop transport and durable file-transfer workflows with a native Mac interface. The transfer port follows the Fedora 0.4.87 reference. The Mac port identifier is 0.4.94m1. Apple bundle fields carry the numeric upstream version and a monotonic build number.
+RUWAC for macOS uses the Fedora terminal engine, Remote Desktop transport and durable file-transfer workflows with a native Mac interface. The transfer port follows the Fedora 0.4.87 reference. The Mac port identifier is 0.4.94m2. Apple bundle fields carry the numeric upstream version and a monotonic build number.
 
 Press **Option-M** to toggle the Machines sidebar. Pin it beside the workspace or use it as an overlay. Drag its right edge to resize it. Open **Machines → Manage Machines…** to edit the library. Save SSH and Remote Desktop endpoints independently on one machine. Search by name, group, endpoint or tag, filter favorites and recent connections, and preview Remmina metadata before importing. Existing Mac SSH bookmarks retain their identities.
 
@@ -24,7 +24,7 @@ To migrate several passwords, select multiple files or a folder in **Import Remm
 - Choose **Authorize SSH Public Key…** to review the account and fingerprint before authorizing a saved identity. The remote account needs Python 3 and write access to its standard SSH authorization file.
 - Open Remote Desktop in a native RUWAC tab. The client checks system trust, a configured CA or the fingerprint approved for that endpoint before sending credentials. Service and optional GNOME passwords can be stored separately in Keychain.
 - Use dynamic resolution or fit, native and stretch display modes. Text and PNG clipboard sharing can be off, manual, send-only, receive-only or bidirectional. GNOME sign-in assistance requires a recognized greeter after a verified GNOME handover.
-- Open Files from Machines for native SFTP browsing and resumable uploads and downloads up to 32 GiB. Pending Transfers shows paused copies and recovery jobs. Resume checks the original host key, source and retained contents before publishing the destination.
+- Open Files from Machines for native SFTP browsing and resumable uploads and downloads up to 32 GiB. Pending Transfers shows paused copies and recovery jobs. Resume checks the original host key, source and retained contents before publishing the destination. Local pickers attach to the window that owns Files. After a verified download or directory copy, choose **Show in Finder** to select the completed item.
 - Staged rsync copies regular files and folders over verified key or agent SSH. Rsync 3.4 or newer is required on both systems. Select replacement explicitly for existing destinations. Pending Transfers can recover an interrupted replacement.
 - Control-click or Command-click a terminal web link to open it. A single local terminal pane also supports absolute file paths and labeled file links.
 - The Files workspace also supports guarded UTF-8 edits, renames, and creating and removing empty folders over SSH. Web Preview uses a loopback-only SSH tunnel.

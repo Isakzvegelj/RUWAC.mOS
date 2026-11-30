@@ -1,5 +1,5 @@
 {
-  "revision": "mac-acceptance-3",
+  "revision": "mac-acceptance-4",
   "features": [
     {
       "id": "C01",
@@ -236,9 +236,11 @@
       "platforms": [
         "macOS"
       ],
-      "status": "external-handoff-pending",
+      "status": "partial",
       "tests": [
-        "Tests/TerminalLinksTests.swift"
+        "Tests/TerminalLinksTests.swift",
+        "Tests/FileTransferPickerTests.swift",
+        "NativeFiles/tests/loopback.py"
       ]
     },
     {

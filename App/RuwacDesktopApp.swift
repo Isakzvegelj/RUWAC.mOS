@@ -97,6 +97,7 @@ struct DesktopWorkspace: View {
     var active = true
     var autoLoad = true
     let transfers: FileTransfers
+    let window: () -> NSWindow?
     @State private var manuallyOpened = false
     @State private var page = Page.sessions
 
@@ -128,7 +129,7 @@ struct DesktopWorkspace: View {
                     } else {
                         SessionWorkspace(machine: machine, client: DesktopClient(command: SSHCommand().authenticated(for: machine)))
                     }
-                case .files: FilesWorkspace(machine: machine, transfers: transfers)
+                case .files: FilesWorkspace(machine: machine, transfers: transfers, window: window)
                 case .web: PreviewWorkspace(machine: machine)
                 }
             } else {

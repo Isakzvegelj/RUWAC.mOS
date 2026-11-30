@@ -125,7 +125,8 @@ final class WorkspaceTab: Identifiable {
     lazy var hostingView: NSHostingView<WorkspacePaneContent> = {
         let view = NSHostingView(rootView: WorkspacePaneContent(
             content: content, state: state, canRecreate: canRecreateTerminal,
-            remoteTerminal: remoteTerminal, recovery: { [weak self] action in
+            remoteTerminal: remoteTerminal, window: { [weak self] in self?.mountedHost?.window },
+            recovery: { [weak self] action in
                 Task { await self?.recoverTerminal(action) }
             }))
         mountedHost = view
@@ -172,6 +173,7 @@ struct WorkspacePaneContent: View {
     let state: WorkspacePaneState
     let canRecreate: Bool
     let remoteTerminal: Bool
+    let window: () -> NSWindow?
     let recovery: (EndedTerminalAction) -> Void
 
     var body: some View {
@@ -181,7 +183,7 @@ struct WorkspacePaneContent: View {
     @ViewBuilder private var pane: some View {
         switch content {
         case .machine(let machine, let autoLoad):
-            DesktopWorkspace(machine: machine, active: state.active, autoLoad: autoLoad, transfers: state.transfers)
+            DesktopWorkspace(machine: machine, active: state.active, autoLoad: autoLoad, transfers: state.transfers, window: window)
         case .terminal(let initial):
             terminalPane {
                 if let launch = state.daemonLaunch ?? (state.savedEngine == nil ? initial : nil) {
@@ -208,7 +210,7 @@ struct WorkspacePaneContent: View {
             }
         case .files(let machine, let autoConnect):
             if autoConnect || state.filesOpened {
-                FilesWorkspace(machine: machine, transfers: state.transfers, startingAt: state.fileDirectory ?? "~") {
+                FilesWorkspace(machine: machine, transfers: state.transfers, startingAt: state.fileDirectory ?? "~", window: window) {
                     state.fileDirectory = $0
                 }
             } else {

@@ -36,6 +36,8 @@ pub struct Receipt {
     pub files: usize,
     pub directories: usize,
     pub sha256: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub local_destination: Option<PathBuf>,
 }
 #[derive(Clone, serde::Serialize, serde::Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
@@ -1452,6 +1454,7 @@ pub fn transfer_observed(
             files,
             directories,
             sha256: format!("{:x}", hash.finalize()),
+            local_destination: (!upload).then(|| local.clone()),
         })
     })();
     let _ = fs::remove_file(filelist);

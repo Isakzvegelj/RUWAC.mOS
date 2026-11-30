@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## 0.4.94m2
+
+- Attach native Files upload and download pickers to their workspace window.
+- Show completed local SFTP and staged rsync downloads in Finder, including resumed SFTP downloads.
+
 ## 0.4.94m1
 
 - Adopt Fedora terminal subscriptions that release disconnected clients when the engine is idle.
