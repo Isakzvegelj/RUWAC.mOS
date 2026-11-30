@@ -319,6 +319,7 @@
       "status": "partial",
       "tests": [
         "scripts/verify-macos.py",
+        "scripts/test-native-results.py",
         "Distribution/package-app.sh"
       ]
     },

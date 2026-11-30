@@ -34,6 +34,38 @@ def hash_file(path):
     return result.hexdigest()
 
 
+def resource_digests(directory):
+    if directory.is_symlink() or not directory.is_dir():
+        raise ValueError("Missing or linked application resources directory.")
+    hashes = {}
+    for item in sorted(directory.rglob("*")):
+        if item.is_symlink() or not (item.is_dir() or item.is_file()):
+            raise ValueError("Unexpected application resource type.")
+        if item.is_file():
+            hashes[item.relative_to(directory).as_posix()] = hash_file(item)
+    if not hashes:
+        raise ValueError("Missing application resource files.")
+    return hashes
+
+
+def verify_app_resources(source, *apps):
+    expected = resource_digests(source / "App/Resources")
+    for app in apps:
+        if resource_digests(app / "Contents/Resources/Resources") != expected:
+            raise RuntimeError("Bundled resources differ from committed application resources.")
+    return expected
+
+
+def verification_driver(source):
+    digests = {}
+    for filename in ("scripts/verify-macos.py", "scripts/xctest_crash.py"):
+        digest = hash_file(source / filename)
+        if hash_file(ROOT / filename) != digest:
+            raise RuntimeError("Verification driver differs from the selected commit.")
+        digests[filename] = digest
+    return digests
+
+
 def test_results(result_bundle, section="summary"):
     command = ["xcrun", "xcresulttool", "get", "test-results", section, "--path", str(result_bundle)]
     return json.loads(subprocess.check_output(command, text=True, timeout=30))
@@ -150,8 +182,7 @@ def verify(args, checkpoint):
     output.mkdir(mode=0o700, parents=True, exist_ok=False)
     source = output / "source"
     source.mkdir()
-    commit = read("git", "rev-parse", "HEAD")
-    tree = read("git", "rev-parse", "HEAD^{tree}")
+    commit, tree = read("git", "show", "-s", "--format=%H %T", "HEAD").split()
     arch = platform.machine()
     completed = []
     checkpoint.update(schema=1, status="incomplete", source_commit=commit, source_tree=tree,
@@ -166,6 +197,9 @@ def verify(args, checkpoint):
         subprocess.run(["git", "archive", commit], cwd=ROOT, stdout=stream, check=True)
     checkpoint["source_archive_sha256"] = hash_file(snapshot)
     subprocess.run(["/usr/bin/tar", "-xf", snapshot, "-C", source], check=True)
+
+    checkpoint["driver_sha256"] = verification_driver(source)
+    write_receipt(output, checkpoint)
 
     rust_host = next(line.split(": ", 1)[1] for line in read("rustc", "-vV").splitlines() if line.startswith("host: "))
     if (arch, rust_host) not in {("arm64", "aarch64-apple-darwin"), ("x86_64", "x86_64-apple-darwin")}:
@@ -334,7 +368,14 @@ def verify(args, checkpoint):
     checkpoint["active_check"] = None
     write_receipt(output, checkpoint)
     tested_app = output / "debug/Build/Products/Debug/RUWAC.app"
-    tested_binaries = [tested_app / "Contents/MacOS/RUWAC", *sorted((tested_app / "Contents/Helpers").iterdir())]
+    native_paths = [Path("Contents/MacOS/RUWAC"),
+                    *(Path("Contents/Helpers") / name for name in ("ruwac", "ruwac-macos-files", "ruwac-macos-rdp"))]
+    tested_binaries = [tested_app / name for name in native_paths]
+    tested_binaries.append(tested_app / "Contents/PlugIns/RUWACMacTests.xctest/Contents/MacOS/RUWACMacTests")
+    debug_library = tested_app / "Contents/MacOS/RUWAC.debug.dylib"
+    if debug_library.is_file():
+        tested_binaries.append(debug_library)
+    debug_hashes = {str(binary.relative_to(tested_app)): hash_file(binary) for binary in tested_binaries}
 
     arches = ["arm64", "x86_64"] if args.universal else [arch]
     run("archive-build", xcode + ["build", "-configuration", "Release",
@@ -344,8 +385,8 @@ def verify(args, checkpoint):
     app = output / "release/Build/Products/Release/RUWAC.app"
     binary_dir = app / "Contents/Helpers"
     engine = binary_dir / "ruwac"
-    binaries = [app / "Contents/MacOS/RUWAC", *sorted(binary_dir.iterdir())]
-    if len(binaries) != 4:
+    binaries = [app / name for name in native_paths]
+    if set(binary_dir.iterdir()) != set(binaries[1:]):
         raise RuntimeError("Expected one app executable and its three native helpers.")
     for binary in binaries:
         if set(read("/usr/bin/lipo", "-archs", str(binary)).split()) != set(arches):
@@ -382,11 +423,15 @@ def verify(args, checkpoint):
     unpacked.mkdir()
     run("unpack-development-archive", ["/usr/bin/ditto", "-x", "-k", str(zip_file), str(unpacked)])
     run("verify-development-archive", ["/usr/bin/codesign", "--verify", "--deep", "--strict", str(unpacked / "RUWAC.app")])
+    checkpoint["active_check"] = "bundle-provenance"
+    write_receipt(output, checkpoint)
     for binary in binaries:
         if hash_file(unpacked / "RUWAC.app" / binary.relative_to(app)) != hash_file(binary):
             raise RuntimeError("Archive changed an executable.")
 
+    resources_sha256 = verify_app_resources(source, tested_app, app, unpacked / "RUWAC.app")
     receipt = {
+        "driver_sha256": checkpoint["driver_sha256"], "resources_sha256": resources_sha256,
         "schema": 1, "status": "passed", "source_commit": commit, "source_tree": tree, "source_archive_sha256": hash_file(snapshot),
         "upstream_commit": upstream["commit"], "upstream_product_version": upstream["product_version"],
         "contract_revision": upstream["contract_revision"], "mac_port_version": version,
@@ -396,8 +441,7 @@ def verify(args, checkpoint):
         "fixture_profile": "generated local SSH, PTY and RDP; simulated provider installers",
         "older_engine_tests_enabled": bool(args.older_engine), "previous_port_tests_enabled": bool(args.previous_engine),
         "checks": completed, "app_tests": app_tests, "required_app_test_results": required_results,
-        "debug_test_executables_sha256": {str(binary.relative_to(tested_app)): hash_file(binary)
-                                          for binary in tested_binaries},
+        "debug_test_executables_sha256": debug_hashes,
         "logs_sha256": {log.name: hash_file(log) for log in logs},
         "archive": {"name": zip_file.name, "sha256": hash_file(zip_file), "kind": "development"},
         "executables_sha256": {str(binary.relative_to(app)): hash_file(binary) for binary in binaries},
