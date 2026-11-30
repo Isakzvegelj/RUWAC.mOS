@@ -235,6 +235,8 @@
       ],
       "status": "fixture-verified",
       "tests": [
+        "scripts/build-compatibility-engines.py",
+        "scripts/test-compatibility-engines.py",
         "Tests/WorkspaceInventoryTests.swift",
         "Tests/WorkspaceAPITests.swift"
       ]
