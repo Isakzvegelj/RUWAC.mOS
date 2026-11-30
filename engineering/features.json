@@ -109,7 +109,8 @@
       ],
       "status": "fixture-verified",
       "tests": [
-        "Tests/DraftImageTests.swift"
+        "Tests/DraftImageTests.swift",
+        "Tests/Fixtures/image_stage.py"
       ]
     },
     {
