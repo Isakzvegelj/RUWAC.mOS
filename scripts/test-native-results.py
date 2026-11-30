@@ -2,6 +2,7 @@
 
 from pathlib import Path
 from runpy import run_path
+from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
@@ -80,6 +81,56 @@ class NativeResultsTests(unittest.TestCase):
             with self.subTest(outcome=outcome), self.assertRaisesRegex(RuntimeError, name):
                 repeated = {"nodeIdentifier": f"{name}()", "nodeType": "Test Case", "result": outcome}
                 require_passing_tests(matching_test_results(self.report(records + [repeated]), self.required))
+
+
+class NativeProvenanceTests(unittest.TestCase):
+    def test_driver_requires_the_committed_verifier_and_its_diagnostics_module(self):
+        driver = verifier["verification_driver"]
+        with TemporaryDirectory() as temp:
+            checkout, frozen = (Path(temp) / name for name in ("checkout", "frozen"))
+            files = ("scripts/verify-macos.py", "scripts/xctest_crash.py")
+            for root in (checkout, frozen):
+                (root / "scripts").mkdir(parents=True)
+                for name in files:
+                    (root / name).write_text(name)
+            with patch.dict(driver.__globals__, {"ROOT": checkout}):
+                self.assertEqual(set(driver(frozen)), set(files))
+                for name in files:
+                    with self.subTest(name=name):
+                        (checkout / name).write_text("different bytes")
+                        with self.assertRaisesRegex(RuntimeError, "selected commit"):
+                            driver(frozen)
+                        (checkout / name).write_text(name)
+
+    def test_resources_must_match_source_in_every_build_and_archive(self):
+        check = verifier["verify_app_resources"]
+        with TemporaryDirectory() as temp:
+            source = Path(temp) / "source"
+            apps = [Path(temp) / name for name in ("Debug", "Release", "Unpacked")]
+            trees = [source / "App/Resources", *(app / "Contents/Resources/Resources" for app in apps)]
+            for tree in trees:
+                (tree / "Primary").mkdir(parents=True)
+                (tree / "Primary/fixture.py").write_bytes(b"fixture")
+            self.assertEqual(set(check(source, *apps)), {"Primary/fixture.py"})
+            for tree in trees[1:]:
+                with self.subTest(build=tree):
+                    item = tree / "Primary/fixture.py"
+                    item.write_bytes(b"modified")
+                    with self.assertRaises(RuntimeError):
+                        check(source, *apps)
+                    item.unlink()
+                    item.symlink_to(trees[0] / "Primary/fixture.py")
+                    with self.assertRaises(ValueError):
+                        check(source, *apps)
+                    item.unlink()
+                    with self.assertRaises(ValueError):
+                        check(source, *apps)
+                    item.write_bytes(b"fixture")
+                    extra = tree / "extra"
+                    extra.touch()
+                    with self.assertRaises(RuntimeError):
+                        check(source, *apps)
+                    extra.unlink()
 
 
 if __name__ == "__main__":
