@@ -211,8 +211,10 @@
       "status": "fixture-verified",
       "tests": [
         "NativeRDP/tests/loopback.py",
-        "Tests/WorkspaceInventoryTests.swift"
-      ]
+        "Tests/WorkspaceInventoryTests.swift",
+        "scripts/check-rdp-vendor.py"
+      ],
+      "acceptance": "The advisory job checks the published crate digests, shipped source and patch hashes for the RSA and DNS-SD dependency adaptations. The authenticated loopback fixture exercises the resulting RDP worker."
     },
     {
       "id": "MAC-WINDOWS",

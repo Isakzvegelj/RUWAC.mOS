@@ -10,5 +10,19 @@
     "Cargo.toml",
     "src/pku2u/mod.rs",
     "README.md"
+  ],
+  "patches": [
+    {
+      "path": "Cargo.toml",
+      "sha256": "be37a0c0e0b7a0a613fc7b0e6ebd2a0e57cb99d538b60c6f85508f4d2f5359ca"
+    },
+    {
+      "path": "src/pku2u/mod.rs",
+      "sha256": "2f972ca13d7bec2abf849485e5d23139a67f629840a486ca877e9cd3b893f206"
+    },
+    {
+      "path": "README.md",
+      "sha256": "9718d9a125ac78ca39c3bd0cbbe72f9ae1d67914da59638f8da89c412486b067"
+    }
   ]
 }

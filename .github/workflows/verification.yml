@@ -92,6 +92,7 @@ jobs:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
         with:
           persist-credentials: false
+      - run: python3 -B scripts/check-rdp-vendor.py
       - run: cargo install cargo-audit --version 0.22.2 --locked --root "$RUNNER_TEMP/audit"
       - run: |
           failed=0
