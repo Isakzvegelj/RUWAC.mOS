@@ -345,11 +345,30 @@ struct WorkspaceInventoryTests {
         _ = try await waitUntil { FileManager.default.fileExists(atPath: engine.socket) ? true : nil }
 
         let id = try await engine.client.createSession(named: "Shared fixture", on: .local,
-                                                       arguments: ["/bin/sleep", "40"], sizePolicy: .controllerOwned)
+                                                       arguments: ["/bin/sh", "-c", "printf 'movable live terminal\\n'; exec /bin/sleep 90"],
+                                                       sizePolicy: .controllerOwned)
         let sessions = try await engine.client.sessions(on: .local)
         let session = try #require(sessions.first { $0.sessionID == id })
         let routes = try await engine.client.panes(in: session, on: .local)
         let route = try #require(routes.first)
+        struct ProcessIdentity: Decodable, Equatable {
+            let session: String
+            let window: String
+            let pane: String
+            let pid: Int
+            let paneEnded: Bool
+
+            enum CodingKeys: String, CodingKey {
+                case session, window, pane, pid
+                case paneEnded = "pane_ended"
+            }
+        }
+        func currentProcess() async throws -> ProcessIdentity {
+            try await engine.client.request("job.query", params: ["pane": route.pane.id], on: .local, socket: engine.socket)
+        }
+        let originalProcess = try await currentProcess()
+        #expect(originalProcess.session == id && originalProcess.window == route.window.id)
+        #expect(originalProcess.pane == route.pane.id && originalProcess.pid > 1 && !originalProcess.paneEnded)
         let arguments = try engine.client.terminalArguments(for: route, on: .local)
         let attach = engine.launch(arguments, sizingControl: true)
         let launch = TerminalLaunch(executable: attach.executable, arguments: [
@@ -366,7 +385,8 @@ struct WorkspaceInventoryTests {
         first.setContentSize(NSSize(width: 560, height: 385))
         second.setContentSize(NSSize(width: 510, height: 350))
         third.setContentSize(NSSize(width: 435, height: 295))
-        let controller = WorkspaceTab(title: "Controller", icon: "terminal", content: .terminal(launch), session: id)
+        let controller = WorkspaceTab(title: "Controller", icon: "terminal", content: .terminal(launch),
+                                      session: id, sessionSocket: engine.socket)
         source.adopt(controller)
         let menu = TerminalSizingControl()
         let viewing = TerminalSurface(launch: launch, sizingControl: menu)
@@ -421,6 +441,7 @@ struct WorkspaceInventoryTests {
         let newCols = controlling.view.getTerminal().cols
         let moved = try await waitForGrid(in: session, engine: engine) { $0.controllerPresent && $0.cols == newCols }
         #expect(controller.state.terminal(for: launch) === controlling)
+        #expect(try await currentProcess() == originalProcess)
 
         send("size takeover", to: viewing)
         try await waitForConfirmation("Replace the sizing controller")
@@ -451,8 +472,26 @@ struct WorkspaceInventoryTests {
 
         send("size claim", to: controlling)
         _ = try await waitForGrid(in: session, engine: engine) { $0.controllerPresent && $0.cols == newCols }
+        let checkpoint = try #require(destination.checkpoint)
+        let saved = try JSONDecoder().decode(SavedWorkspace.self, from: JSONEncoder().encode(checkpoint))
         controlling.close()
         _ = try await waitForGrid(in: session, engine: engine) { !$0.controllerPresent && $0.cols == newCols }
+
+        secondMount.unmount()
+        let reopened = WorkspaceInventory()
+        defer { reopened.closeConnections() }
+        reopened.apply(saved, machines: [], localEngine: engine)
+        let restored = try #require(reopened.tabs.first)
+        #expect(restored.state.session == id && restored.state.sessionSocket == engine.socket)
+        secondMount.mount(restored, owner: reopened.id, active: true)
+        guard case .terminal(let savedLaunch) = restored.content else { throw DesktopError.invalidReply }
+        restored.state.reopenSavedTerminal(savedLaunch)
+        let restoredLaunch = try await waitUntil { restored.state.daemonLaunch }
+        let restoredSurface = restored.state.terminal(for: restoredLaunch)
+        _ = try await waitUntil { screen(restoredSurface).contains("movable live terminal") ? true : nil }
+        #expect(try await currentProcess() == originalProcess)
+        let after = try await engine.client.panes(in: session, on: .local)
+        #expect(after.map(\.pane.id) == [originalProcess.pane])
     }
 
     private func waitForGrid(in session: DesktopSession, engine: LocalEngine,

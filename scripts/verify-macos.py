@@ -34,9 +34,77 @@ def hash_file(path):
     return result.hexdigest()
 
 
-def test_results(result_bundle):
-    command = ["xcrun", "xcresulttool", "get", "test-results", "summary", "--path", str(result_bundle)]
+def test_results(result_bundle, section="summary"):
+    command = ["xcrun", "xcresulttool", "get", "test-results", section, "--path", str(result_bundle)]
     return json.loads(subprocess.check_output(command, text=True, timeout=30))
+
+
+def required_app_tests(args):
+    names = [
+        "FileTransferPickerTests/configuresNativePanelsForEachDirection",
+        "FileTransferPickerTests/cancelsTheOwningWindowsNativeOpenSheet",
+        "FileTransferPickerTests/reportsAnUnavailableSystemOpenPanel",
+        "FileTransferPickerTests/cancelsTheOwningWindowsNativeSaveSheet",
+        "FileTransferPickerTests/revealsOnlyVerifiedLocalDownloads",
+        "WorkspaceInventoryTests/opensSavedLayoutWithTheSameAuthenticatedRDPAndFilesViews",
+        "SSHKeyAuthorizationTests/authorizesOnlyTheReviewedKeyThroughRealOpenSSH",
+        "PrimaryRelayTests/deliversOnlyTheConfirmedMousePairToTheAuthenticatedRDPServer",
+        "WorkspaceInventoryTests/reparentsAnAttachedTerminalWithoutRestartingItsProcess",
+        "WorkspaceInventoryTests/movesASizingControllerWithoutChangingItsAttachedClient",
+        "TerminalAccessibilityTests/exposesVisibleTerminalLinesAndWideCharactersForReading",
+        "TerminalAccessibilityTests/omitsScrolledOffHistoryFromTheLiveAccessibilityValue",
+    ]
+    if args.older_engine:
+        names.append("WorkspaceInventoryTests/routesNewMacTerminalsAroundALiveOlderEngineAndRestoresTheExactSocket")
+    if args.previous_engine:
+        names.append("WorkspaceInventoryTests/givesNewTerminalsTheUpdatedMacRevisionWhilePreservingExistingWork")
+    if args.fedora_secret_service:
+        names.append("RemminaCredentialImportTests/retrievesTheReviewedCredentialFromFedoraSecretService")
+    if args.fedora_gnome_rdp:
+        names.append("WorkspaceInventoryTests/movesLiveFedoraGNOMEDesktopAndReceivesAnotherFrame")
+    return names
+
+
+def matching_test_results(report, names):
+    matches = {name: [] for name in names}
+
+    def walk(nodes):
+        for node in nodes:
+            if node.get("nodeType") == "Test Case":
+                identifier = node.get("nodeIdentifier", "")
+                name = identifier.removeprefix("RUWACMacTests/").removesuffix("()")
+                if name in matches:
+                    matches[name].append({"identifier": identifier, "result": node.get("result")})
+            walk(node.get("children", ()))
+
+    walk(report["testNodes"])
+    return matches
+
+
+def require_passing_tests(matches):
+    for name, records in matches.items():
+        if len(records) != 1 or records[0]["result"] != "Passed":
+            raise RuntimeError(f"Expected one passing Xcode result for required fixture: {name}.")
+    return {name: records[0] for name, records in matches.items()}
+
+
+def record_app_test_results(result_bundle, checkpoint, *, show_failures=False):
+    summary = test_results(result_bundle)
+    if show_failures:
+        for failure in summary.get("testFailures", []):
+            print("XCTest issue: " + json.dumps(failure), flush=True)
+    checkpoint["app_tests"] = {
+        field: summary[field] for field in ("passedTests", "failedTests", "skippedTests")
+    }
+    checkpoint["required_app_test_observations"] = matching_test_results(
+        test_results(result_bundle, "tests"), checkpoint["required_app_tests"],
+    )
+
+
+def write_receipt(output, receipt):
+    pending = output / ".receipt.json.tmp"
+    pending.write_text(json.dumps(receipt, indent=2) + "\n")
+    pending.replace(output / "receipt.json")
 
 
 def print_xctest_crashes(results, output, started):
@@ -74,7 +142,7 @@ def print_xctest_crashes(results, output, started):
         print("Native crash stack: " + json.dumps(record), flush=True)
 
 
-def verify(args):
+def verify(args, checkpoint):
     os.umask(0o077)
     output = args.output.resolve()
     if output.is_relative_to(ROOT):
@@ -84,12 +152,21 @@ def verify(args):
     source.mkdir()
     commit = read("git", "rev-parse", "HEAD")
     tree = read("git", "rev-parse", "HEAD^{tree}")
+    arch = platform.machine()
+    completed = []
+    checkpoint.update(schema=1, status="incomplete", source_commit=commit, source_tree=tree,
+                      executed_architecture=arch, macos=platform.mac_ver()[0],
+                      requested_architecture=args.expect_arch, active_check="setup", checks=completed,
+                      created_utc=datetime.now(timezone.utc).isoformat())
+    required_tests = required_app_tests(args)
+    checkpoint["required_app_tests"] = required_tests
+    write_receipt(output, checkpoint)
     snapshot = output / "source.tar"
     with snapshot.open("wb") as stream:
         subprocess.run(["git", "archive", commit], cwd=ROOT, stdout=stream, check=True)
+    checkpoint["source_archive_sha256"] = hash_file(snapshot)
     subprocess.run(["/usr/bin/tar", "-xf", snapshot, "-C", source], check=True)
 
-    arch = platform.machine()
     rust_host = next(line.split(": ", 1)[1] for line in read("rustc", "-vV").splitlines() if line.startswith("host: "))
     if (arch, rust_host) not in {("arm64", "aarch64-apple-darwin"), ("x86_64", "x86_64-apple-darwin")}:
         raise ValueError("The Rust compiler must target the executing Mac architecture.")
@@ -106,22 +183,26 @@ def verify(args):
     if not Path(env["CARGO_TARGET_DIR"]).is_absolute():
         raise ValueError("CARGO_TARGET_DIR must be absolute.")
     logs = []
-    completed = []
 
     def run(name, command, *, environment=env, timeout=900, cwd=source):
         log = output / (name + ".log")
+        checkpoint["active_check"] = name
+        write_receipt(output, checkpoint)
         print(f"Running {name}", flush=True)
         started = time.monotonic()
         with log.open("wb") as stream:
             result = subprocess.run(command, cwd=cwd, env=environment, stdout=stream,
                                     stderr=subprocess.STDOUT, timeout=timeout)
         if result.returncode:
+            checkpoint["exit_status"] = result.returncode
             if args.show_failures:
                 print(f"Last lines of {log.name}:", flush=True)
                 with log.open(encoding="utf-8", errors="replace") as stream:
                     print("".join(deque(stream, maxlen=100)), flush=True)
             raise RuntimeError(f"{name} failed with exit status {result.returncode}. See {log.name}.")
         completed.append({"check": name, "seconds": round(time.monotonic() - started, 3)})
+        checkpoint["active_check"] = None
+        write_receipt(output, checkpoint)
         logs.append(log)
         return log
 
@@ -130,6 +211,7 @@ def verify(args):
 
     python("inventory", "scripts/public-files.py", "--check")
     python("privacy-tests", "scripts/test-privacy-check.py")
+    python("native-result-fixture", "scripts/test-native-results.py")
     python("xctest-crash-privacy", "scripts/test-xctest-crash.py")
     # Use the initialized verifier interpreter for time-sensitive PTY children.
     run("fixture-python", [sys.executable, "-B", "-c", "import os, signal; assert callable(os.fork)"])
@@ -222,40 +304,35 @@ def verify(args):
                 test_env["TEST_RUNNER_RUWAC_FEDORA_GNOME_RDP_FIXTURE"] = str(args.fedora_gnome_rdp)
             test_started = time.time()
             try:
-                native_log = run("app-tests", xcode + [
+                run("app-tests", xcode + [
                     "test", "-destination", f"platform=macOS,arch={arch}", "-derivedDataPath", str(output / "debug"),
                     "-resultBundlePath", str(results), f"ARCHS={arch}", "ONLY_ACTIVE_ARCH=YES",
                     "PRODUCT_BUNDLE_IDENTIFIER=com.pzb.ruwac.mac.verify",
                 ], environment=test_env, timeout=1800)
             except (RuntimeError, subprocess.TimeoutExpired):
+                if results.is_dir():
+                    try:
+                        record_app_test_results(results, checkpoint, show_failures=args.show_failures)
+                    except (KeyError, OSError, ValueError, subprocess.SubprocessError) as error:
+                        checkpoint["app_test_report_failure"] = type(error).__name__
                 if args.show_failures:
-                    if results.is_dir():
-                        try:
-                            for failure in test_results(results).get("testFailures", []):
-                                print("XCTest issue: " + json.dumps(failure), flush=True)
-                        except (OSError, ValueError, subprocess.SubprocessError):
-                            print("XCTest summary unavailable.", flush=True)
                     try:
                         print_xctest_crashes(results, output, test_started)
                     except (OSError, ValueError, subprocess.SubprocessError):
                         print("Native crash summary unavailable.", flush=True)
                 raise
-        tested = native_log.read_text(errors="replace")
-        required_tests = ["revealsOnlyVerifiedLocalDownloads", "opensSavedLayoutWithTheSameAuthenticatedRDPAndFilesViews",
-                          "authorizesOnlyTheReviewedKeyThroughRealOpenSSH",
-                          "deliversOnlyTheConfirmedMousePairToTheAuthenticatedRDPServer"]
-        if args.fedora_secret_service:
-            required_tests.append("retrievesTheReviewedCredentialFromFedoraSecretService")
-        if args.fedora_gnome_rdp:
-            required_tests.append("movesLiveFedoraGNOMEDesktopAndReceivesAnotherFrame")
-        for name in required_tests:
-            if not re.search(r"Test " + name + r"\([^\n]*\) passed", tested):
-                raise RuntimeError(f"Required fixture produced no passing test: {name}")
-
-    summary = test_results(results)
-    app_tests = {field: summary[field] for field in ("passedTests", "failedTests", "skippedTests")}
+    checkpoint["active_check"] = "app-test-results"
+    write_receipt(output, checkpoint)
+    started = time.monotonic()
+    record_app_test_results(results, checkpoint)
+    required_results = require_passing_tests(checkpoint["required_app_test_observations"])
+    app_tests = checkpoint["app_tests"]
     if not app_tests["passedTests"] or app_tests["failedTests"]:
         raise RuntimeError("Xcode recorded failed or missing application tests.")
+    checkpoint["required_app_test_results"] = required_results
+    completed.append({"check": "app-test-results", "seconds": round(time.monotonic() - started, 3)})
+    checkpoint["active_check"] = None
+    write_receipt(output, checkpoint)
     tested_app = output / "debug/Build/Products/Debug/RUWAC.app"
     tested_binaries = [tested_app / "Contents/MacOS/RUWAC", *sorted((tested_app / "Contents/Helpers").iterdir())]
 
@@ -310,7 +387,7 @@ def verify(args):
             raise RuntimeError("Archive changed an executable.")
 
     receipt = {
-        "schema": 1, "source_commit": commit, "source_tree": tree, "source_archive_sha256": hash_file(snapshot),
+        "schema": 1, "status": "passed", "source_commit": commit, "source_tree": tree, "source_archive_sha256": hash_file(snapshot),
         "upstream_commit": upstream["commit"], "upstream_product_version": upstream["product_version"],
         "contract_revision": upstream["contract_revision"], "mac_port_version": version,
         "apple_marketing_version": metadata["CFBundleShortVersionString"], "apple_build": metadata["CFBundleVersion"],
@@ -318,7 +395,7 @@ def verify(args):
         "xcode": read("xcodebuild", "-version"), "rust": read("rustc", "--version"),
         "fixture_profile": "generated local SSH, PTY and RDP; simulated provider installers",
         "older_engine_tests_enabled": bool(args.older_engine), "previous_port_tests_enabled": bool(args.previous_engine),
-        "checks": completed, "app_tests": app_tests,
+        "checks": completed, "app_tests": app_tests, "required_app_test_results": required_results,
         "debug_test_executables_sha256": {str(binary.relative_to(tested_app)): hash_file(binary)
                                           for binary in tested_binaries},
         "logs_sha256": {log.name: hash_file(log) for log in logs},
@@ -338,7 +415,7 @@ def verify(args):
         receipt["fedora_gnome_rdp"] = {"server": "GNOME Remote Desktop in a disposable Fedora guest",
                                       "tested_worker_sha256": hash_file(tested_app / "Contents/Helpers/ruwac-macos-rdp"),
                                       "test": "movesLiveFedoraGNOMEDesktopAndReceivesAnotherFrame"}
-    (output / "receipt.json").write_text(json.dumps(receipt, indent=2) + "\n")
+    write_receipt(output, receipt)
     print("Verified committed source and development archive; wrote receipt.json", flush=True)
 
 
@@ -382,7 +459,15 @@ if __name__ == "__main__":
                         help="Require native credential retrieval against an isolated Fedora guest descriptor.")
     parser.add_argument("--fedora-gnome-rdp", type=lambda value: Path(value).resolve(),
                         help="Require native RDP view and resize verification against a Fedora GNOME guest.")
+    args = parser.parse_args()
+    checkpoint = {}
     try:
-        verify(parser.parse_args())
-    except (ValueError, RuntimeError, subprocess.SubprocessError, OSError) as error:
+        verify(args, checkpoint)
+    except (KeyError, ValueError, RuntimeError, subprocess.SubprocessError, OSError) as error:
+        if checkpoint:
+            checkpoint["status"] = "failed"
+            checkpoint["failure_type"] = type(error).__name__
+            if isinstance(error, subprocess.CalledProcessError):
+                checkpoint["exit_status"] = error.returncode
+            write_receipt(args.output.resolve(), checkpoint)
         parser.exit(1, f"{error}\n")
