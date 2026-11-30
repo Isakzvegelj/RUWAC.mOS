@@ -17,7 +17,7 @@
     "Cargo.toml": "d05f2ea1edd204ec8ed834345696f32f192acf43a8ee505c190168d7b4e867f0",
     "LICENSE-APACHE": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
     "README.md": "e7708a2b586be3fda1c2afb79ec3f37eceaf43c5a48d56ede5e274e0f3e7415c",
-    "RUWAC-PATCH.md": "f0de508d9ceb3951c51ef77e05be9060c91ca252fd14a544a744b66333a2d496",
+    "RUWAC-PATCH.md": "569d2873a1a5b82130e5ae1c8aa79eb31b1d3b135b2ed1842885740a84fdfb01",
     "src/channel_connection.rs": "8ddf602adfcfcc61788f1ed8394ce6053ec6b02c9611c328c5fa675db665586e",
     "src/connection.rs": "f409c5c1d8747daa2f08a6ae7c3454a34e00ba61379ecc193f672864e4702206",
     "src/connection_activation.rs": "bf78b48e03cbac0f2ae7317486780ece0fc5f2b47fd837277ee9fb1d44083c06",
