@@ -73,7 +73,8 @@
       ],
       "status": "partial",
       "tests": [
-        "NativeEngine/tests/macos-session.py"
+        "NativeEngine/tests/macos-session.py",
+        "Tests/Fixtures/protocol.py"
       ]
     },
     {
@@ -246,7 +247,8 @@
       "status": "provider-install-simulation",
       "tests": [
         "Tests/AgentsAndAppearanceTests.swift",
-        "Tests/provider-launch-fixture.py"
+        "Tests/provider-launch-fixture.py",
+        "Tests/Fixtures/provider_pty.py"
       ]
     },
     {

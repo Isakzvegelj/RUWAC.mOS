@@ -297,6 +297,7 @@ def verify(args):
     python("fedora-copr-fixture", "Tests/Fixtures/copr_update.py", resources / "RemoteRUWACSetup.sh")
     python("providers-generated", "Tests/provider-launch-fixture.py",
            resources / "PersistentAgent.py", resources / "ProviderBootstrap.py")
+    python("provider-pty", "Tests/Fixtures/provider_pty.py", engine, resources / "PersistentAgent.py")
     if args.previous_engine:
         python("packaged-gui-coexistence", "NativeEngine/tests/macos-gui-cli.py", app, args.previous_engine)
     run("development-archive", ["bash", "Distribution/package-app.sh", str(app), str(output / "archives")])
