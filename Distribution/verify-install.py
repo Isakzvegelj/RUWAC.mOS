@@ -1,0 +1,307 @@
+#!/usr/bin/env python3
+"""Qualify fresh and upgrade installs on a disposable macOS runner."""
+import argparse
+from datetime import datetime, timezone
+import hashlib
+import json
+import os
+from pathlib import Path, PurePosixPath
+import platform
+import plistlib
+import re
+import stat
+import subprocess
+import sys
+import unicodedata
+from zipfile import BadZipFile, ZipFile
+
+
+DISTRIBUTION = Path(__file__).resolve().parent
+BUNDLE = "RUWAC.app"
+IDENTIFIER = "com.pzb.ruwac.mac"
+PUBLISHED_SHA = "3f616d82ee2aa0c2b31f3c6cb2d072ad80af267d25ecd5c37a8df67523f62f17"
+PUBLISHED_VERSION = "0.1.0"
+PLIST = "Contents/Info.plist"
+MAIN = "Contents/MacOS/RUWAC"
+HELPERS = tuple(f"Contents/Helpers/{name}" for name in (
+    "ruwac", "ruwac-macos-files", "ruwac-macos-rdp",
+))
+GITHUB = "https://github.com/w3fans/RUWAC.mOS"
+
+
+def digest(stream):
+    checksum = hashlib.sha256()
+    for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+        checksum.update(chunk)
+    return checksum.hexdigest()
+
+
+def require(condition, message):
+    if not condition:
+        raise ValueError(message)
+
+
+def inspect_archive(path, sha, version, executables):
+    require(path.name == f"RUWAC-macOS-{version}.zip", "Unexpected archive filename.")
+    with path.open("rb") as stream:
+        require(digest(stream) == sha, f"Archive checksum mismatch for {path.name}.")
+        with ZipFile(stream) as archive:
+            entries = archive.infolist()
+            require(sum(entry.file_size for entry in entries) <= 1024**3, "Archive exceeds 1 GiB unpacked.")
+            paths = {}
+            files = {}
+            for entry in entries:
+                name = entry.filename.rstrip("/")
+                parts = name.split("/")
+                require(entry.filename == entry.orig_filename and parts[0] in {BUNDLE, "__MACOSX"}
+                        and not {".", "..", ""}.intersection(parts) and "\\" not in name
+                        and not entry.filename.endswith("//"),
+                        "Unexpected archive entry path.")
+                key = unicodedata.normalize("NFC", name).casefold()
+                require(key not in paths, "Duplicate or colliding archive paths.")
+                paths[key] = (name, entry.is_dir())
+                mode = stat.S_IFMT(entry.external_attr >> 16)
+                require(mode != stat.S_IFLNK, "Unexpected archive symlink.")
+                require(mode in (0, stat.S_IFDIR if entry.is_dir() else stat.S_IFREG),
+                        "Unexpected archive entry type.")
+                if parts[0] == BUNDLE and not entry.is_dir():
+                    require(len(parts) > 1, "Expected the app as an archive directory.")
+                    with archive.open(entry) as file:
+                        files["/".join(parts[1:])] = digest(file)
+            directories = {key: name for key, (name, is_dir) in paths.items() if is_dir}
+            for name, _ in paths.values():
+                for parent in PurePosixPath(name).parents:
+                    spelling = parent.as_posix()
+                    key = unicodedata.normalize("NFC", spelling).casefold()
+                    require(key not in paths or paths[key][1],
+                            "Archive file collides with a parent directory.")
+                    require(directories.setdefault(key, spelling) == spelling,
+                            "Colliding archive directory spellings.")
+            for name in (PLIST, *executables):
+                entry = archive.getinfo(f"{BUNDLE}/{name}")
+                mode = entry.external_attr >> 16
+                require(stat.S_ISREG(mode) and (name == PLIST or mode & 0o111),
+                        f"Expected a regular bundle file with the appropriate mode: {name}.")
+            plist_entry = archive.getinfo(f"{BUNDLE}/{PLIST}")
+            require(plist_entry.file_size <= 1024 * 1024, "Oversized bundle plist.")
+            info = plistlib.loads(archive.read(plist_entry))
+    require(info["CFBundleIdentifier"] == IDENTIFIER and info["CFBundleExecutable"] == "RUWAC",
+            "Unexpected bundle identity.")
+    require(info["CFBundleShortVersionString"] == version, "Bundle version differs from archive version.")
+    build = info["CFBundleVersion"]
+    require(isinstance(build, str) and re.fullmatch(r"[1-9][0-9]*", build), "Expected a numeric Apple build.")
+    return {"version": version, "build": int(build), "archive_sha256": sha, "bundle_files": files}
+
+
+def check_installed_files(app, expected):
+    actual = {}
+    for path in app.rglob("*"):
+        name = path.relative_to(app).as_posix()
+        require(not path.is_symlink(), f"Unexpected installed symlink: {name}.")
+        if path.is_dir():
+            continue
+        require(path.is_file(), f"Unexpected installed file type: {name}.")
+        with path.open("rb") as stream:
+            actual[name] = digest(stream)
+    require(actual.keys() == expected.keys(), "Installed bundle file list differs from the archive.")
+    for name, checksum in expected.items():
+        require(actual[name] == checksum, f"Installed bytes differ for {name}.")
+
+
+def native_version(port):
+    """Check a supplied release identity against the desktop numeric projection."""
+    match = re.fullmatch(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:m([1-9]))?", port)
+    require(match, "Expected a Fedora version with an optional one-digit Mac revision.")
+    major, minor, patch, revision = match.groups()
+    return f"{major}.{minor}.{10 * int(patch) + int(revision or 0)}"
+
+
+def verify_release_ref(port, commit, version, build):
+    def git(*args):
+        return subprocess.run(["git", *args], cwd=DISTRIBUTION.parent, text=True,
+                              capture_output=True, timeout=30)
+
+    tag = f"v{port}"
+    ref = f"refs/tags/{tag}"
+    remote = git("ls-remote", "--tags", GITHUB + ".git", ref, ref + "^{}")
+    require(remote.returncode == 0, "Could not check the public release tag.")
+    refs = {name: target for target, name in (line.split("\t", 1) for line in remote.stdout.splitlines())}
+    public_commit = refs.get(ref + "^{}", refs.get(ref))
+    if public_commit is not None:
+        require(public_commit == commit, f"Public release tag {tag} already points to {public_commit}.")
+    local = git("rev-parse", "--verify", f"{ref}^{{commit}}")
+    if local.returncode == 0:
+        require(local.stdout.strip() == commit, f"Local release tag {tag} points to a different commit.")
+    require(public_commit is not None or local.returncode == 0, f"Release tag {tag} is missing.")
+    project = git("show", f"{commit}:project.yml")
+    require(project.returncode == 0, "The tagged source commit is unavailable in this checkout.")
+    settings = {"MARKETING_VERSION": version, "CURRENT_PROJECT_VERSION": str(build),
+                "PRODUCT_BUNDLE_IDENTIFIER": IDENTIFIER}
+    recorded_core = git("show", f"{commit}:engineering/upstream.json")
+    require(recorded_core.returncode == 0 and
+            json.loads(recorded_core.stdout)["product_version"] == port.split("m")[0],
+            "Tagged source disagrees with the approved Fedora base.")
+    for key, value in settings.items():
+        pattern = rf"^ +{key}: +(?:\"{re.escape(value)}\"|{re.escape(value)}) *$"
+        require(re.search(pattern, project.stdout, re.MULTILINE),
+                f"Tagged source disagrees with the archive for {key}.")
+    return {"tag": tag, "commit": commit, "public": public_commit is not None}
+
+
+def qualify(brew, output, previous_zip, candidate_zip, version, previous, candidate, receipt, log):
+    require(brew.is_file() and os.access(brew, os.X_OK), "Supply an existing Homebrew executable.")
+    env = os.environ.copy()
+    env.pop("HOMEBREW_CASK_OPTS", None)
+    env.update(HOMEBREW_DEVELOPER="1", HOMEBREW_NO_AUTO_UPDATE="1", HOMEBREW_NO_INSTALL_CLEANUP="1",
+               HOMEBREW_CACHE=str(output / "cache"), HOMEBREW_TEMP=str(output / "tmp"))
+    (output / "tmp").mkdir()
+    appdir = output / "Applications"
+    appdir.mkdir()
+    app = appdir / BUNDLE
+
+    def run(*args):
+        command = [str(arg) for arg in args]
+        print(json.dumps(command), file=log, flush=True)
+        result = subprocess.run(command, env=env, text=True, stdout=subprocess.PIPE,
+                                stderr=subprocess.STDOUT, timeout=300, check=False)
+        print(result.stdout, file=log, flush=True)
+        require(result.returncode == 0, f"{command[0]} exited {result.returncode}. See install.log.")
+        return result.stdout.strip()
+
+    def installed():
+        return "ruwac" in run(brew, "list", "--cask", "-1").splitlines()
+
+    def make_cask(label, archive, port_version, sha):
+        endpoint = f"{GITHUB}/releases/download/v{port_version}/{archive.name}"
+        apple_version = PUBLISHED_VERSION if label == "previous" else native_version(port_version)
+        cask_source = run("/usr/bin/ruby", DISTRIBUTION / "render-cask.rb", apple_version, sha, endpoint, GITHUB)
+        directory = output / label
+        directory.mkdir()
+        cask = directory / "ruwac.rb"
+        cask_source = re.sub(r'^  url ".*"$', lambda _: f"  url {json.dumps(archive.as_uri())}",
+                             cask_source, count=1, flags=re.MULTILINE)
+        require(archive.as_uri() in cask_source, "Could not stage the rendered cask.")
+        cask.write_text(cask_source + "\n", encoding="utf-8")
+        return cask
+
+    def check_app(expected, production):
+        require(installed() and app.is_dir() and not app.is_symlink(), "The expected app was not installed.")
+        executables = [MAIN, *HELPERS] if production else [MAIN]
+        check_installed_files(app, expected["bundle_files"])
+        run("/usr/bin/codesign", "--verify", "--deep", "--strict", app)
+        teams = set()
+        for name in executables:
+            path = app / name
+            require(os.access(path, os.X_OK), f"Missing executable permissions: {name}.")
+            slices = run("/usr/bin/lipo", "-archs", path).split()
+            require(sorted(slices) == ["arm64", "x86_64"], f"Expected a universal binary: {name}.")
+        for path in (app, *(app / name for name in HELPERS if production)):
+            run("/usr/bin/codesign", "--verify", "--strict", path)
+            signature = run("/usr/bin/codesign", "-dv", "--verbose=4", path)
+            require(re.search(r"^Authority=Developer ID Application:", signature, re.MULTILINE),
+                    f"Expected Developer ID signing: {path.name}.")
+            team = re.search(r"^TeamIdentifier=([A-Z0-9]{10})$", signature, re.MULTILINE)
+            require(team, f"Missing Developer ID team: {path.name}.")
+            teams.add(team.group(1))
+        require(len(teams) == 1, "Installed app and helpers use different Developer ID teams.")
+        run("/usr/bin/xattr", "-p", "com.apple.quarantine", app)
+        if production:
+            require(run(app / HELPERS[0], "--port-version") == version,
+                    "Installed CLI disagrees with the approved Mac port version.")
+            run("/usr/bin/xcrun", "stapler", "validate", app)
+        run("/usr/sbin/spctl", "--assess", "--type", "execute", app)
+        return {"result": "passed", "team": teams.pop(), "build": expected["build"]}
+
+    receipt["architecture"] = platform.machine()
+    receipt["macos"] = run("/usr/bin/sw_vers", "-productVersion")
+    receipt["homebrew"] = run(brew, "--version")
+    require(not installed(), "An existing RUWAC cask is installed. Use a disposable runner.")
+    old_cask = make_cask("previous", previous_zip, PUBLISHED_VERSION, previous["archive_sha256"])
+    new_cask = make_cask("candidate", candidate_zip, version, candidate["archive_sha256"])
+    install_options = ("--cask", f"--appdir={appdir}")
+    active_cask = new_cask
+    try:
+        run(brew, "install", *install_options, new_cask)
+        receipt["fresh_install"] = check_app(candidate, production=True)
+        run(brew, "uninstall", "--cask", new_cask)
+        require(not installed() and not app.exists(), "Fresh installation was not removed.")
+        active_cask = old_cask
+        run(brew, "install", *install_options, old_cask)
+        receipt["previous_install"] = check_app(previous, production=False)
+        require(receipt["fresh_install"]["team"] == receipt["previous_install"]["team"],
+                "The candidate changes the published app's Developer ID team.")
+        run(brew, "upgrade", *install_options, new_cask)
+        active_cask = new_cask
+        receipt["upgrade"] = check_app(candidate, production=True)
+        require(receipt["upgrade"]["team"] == receipt["previous_install"]["team"],
+                "The upgraded app changes Developer ID team.")
+        run(brew, "uninstall", "--cask", new_cask)
+        active_cask = old_cask
+        run(brew, "install", *install_options, old_cask)
+        receipt["rollback"] = check_app(previous, production=False)
+    finally:
+        if installed():
+            run(brew, "uninstall", "--cask", active_cask)
+        require(not installed() and not app.exists(), "Homebrew install state remains after cleanup.")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--candidate", type=Path, required=True)
+    parser.add_argument("--candidate-sha256", required=True)
+    parser.add_argument("--port-version", required=True)
+    parser.add_argument("--source-commit", required=True, help="Commit from the candidate signing record")
+    parser.add_argument("--previous", type=Path, required=True, help="Published v0.1.0 ZIP")
+    parser.add_argument("--output", type=Path, required=True, help="New evidence directory")
+    parser.add_argument("--check-release-ref", action="store_true", help="Check Git release identity in archive mode")
+    parser.add_argument("--previous-release-build", type=int, help="Previous Apple build from the approved allocation")
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--brew", type=Path, help="Existing Homebrew executable on a disposable Mac")
+    mode.add_argument("--metadata-only", action="store_true", help="Read the archive files without installing")
+    args = parser.parse_args()
+    try:
+        candidate_version = native_version(args.port_version)
+    except ValueError as error:
+        parser.error(str(error))
+    if not re.fullmatch(r"[a-f0-9]{64}", args.candidate_sha256):
+        parser.error("Supply a lowercase SHA-256.")
+    if not re.fullmatch(r"[a-f0-9]{40}", args.source_commit):
+        parser.error("Supply the full source commit from the candidate signing record.")
+    output = args.output.resolve()
+    output.mkdir()
+    receipt = {"date": datetime.now(timezone.utc).isoformat(), "source_commit_from_signing_record": args.source_commit,
+               "port_version": args.port_version, "mode": "archives" if args.metadata_only else "homebrew",
+               "result": "failed"}
+    try:
+        candidate_zip, previous_zip = args.candidate.resolve(strict=True), args.previous.resolve(strict=True)
+        previous = inspect_archive(previous_zip, PUBLISHED_SHA, PUBLISHED_VERSION, (MAIN,))
+        receipt["previous_archive"] = previous
+        candidate = inspect_archive(candidate_zip, args.candidate_sha256, candidate_version, (MAIN, *HELPERS))
+        receipt["candidate_archive"] = candidate
+        require(tuple(map(int, candidate_version.split("."))) > (0, 1, 0), "Apple version must increase.")
+        require(candidate["build"] > previous["build"], "Apple build must increase.")
+        if args.brew:
+            require(platform.system() == "Darwin", "Homebrew qualification requires macOS.")
+        if args.brew or args.check_release_ref:
+            previous_build = args.previous_release_build
+            require(previous_build is not None and previous_build >= previous["build"],
+                    "Supply the previous Apple build from the approved allocation.")
+            receipt["previous_release_build"] = previous_build
+            require(candidate["build"] > previous_build, "Apple build must exceed the previous release build.")
+            receipt["release_ref"] = verify_release_ref(args.port_version, args.source_commit,
+                                                        candidate_version, candidate["build"])
+        if args.brew:
+            with (output / "install.log").open("w", encoding="utf-8") as log:
+                qualify(args.brew.absolute(), output, previous_zip, candidate_zip, args.port_version,
+                        previous, candidate, receipt, log)
+        receipt["result"] = "passed"
+    except (BadZipFile, KeyError, OSError, ValueError, subprocess.SubprocessError) as error:
+        receipt["error"] = str(error)
+        print(error, file=sys.stderr)
+    finally:
+        (output / "receipt.json").write_text(json.dumps(receipt, indent=2) + "\n", encoding="utf-8")
+    return int(receipt["result"] != "passed")
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

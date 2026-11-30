@@ -37,3 +37,9 @@ Pass `--fedora-gnome-rdp` a private JSON object with the numeric loopback `port`
 ## Distribution
 
 The verifier creates and re-opens an ad-hoc development archive. A normal user installation has separate Developer ID, notarization, Gatekeeper, signed archive and Homebrew acceptance. Preserve the existing cask and distribution identities until their verified replacement. Repository-only verification changes preserve the application version and build number.
+
+
+For signed install qualification, use an isolated Mac with an empty RUWAC cask slot.
+Run `Distribution/verify-install.py --candidate ZIP --candidate-sha256 SHA --port-version PORT --source-commit COMMIT --previous-release-build BUILD --previous PREVIOUS_ZIP --output NEW_DIR --brew BREW` on each architecture. Supply the maintainer's approved tag, commit, prior build and signed archive. The verifier checks the native numeric projection, compares the full installed bundle against the archive, and exercises a fresh install, upgrade from the pinned v0.1.0 ZIP, and reinstall of that ZIP for rollback. The local casks use the exact supplied archives. Keep the receipt and install log privately. Finder launch, preservation of live workspace state and the public Homebrew tap need separate acceptance.
+
+Use `--metadata-only` instead of `--brew BREW` for offline archive and build checks. Add `--check-release-ref` and the previous release build to check the tag against the public repository. The release controller supplies the version and build before qualification.

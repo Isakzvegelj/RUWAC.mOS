@@ -319,7 +319,9 @@
       "status": "partial",
       "tests": [
         "scripts/verify-macos.py",
-        "Distribution/package-app.sh"
+        "Distribution/package-app.sh",
+        "Distribution/verify-install.py",
+        "scripts/test-install-verification.py"
       ]
     },
     {
