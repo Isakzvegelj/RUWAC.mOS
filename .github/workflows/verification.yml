@@ -74,10 +74,12 @@ jobs:
           rustup toolchain install stable --profile minimal --component clippy --component rustfmt
           rustup default stable
       - name: Run native verification
+        id: native_verify
         env:
           EXPECTED_ARCH: ${{ matrix.architecture }}
         run: python3 -B scripts/verify-macos.py "$RUNNER_TEMP/verification" --expect-arch "$EXPECTED_ARCH" --lint --show-failures
       - name: Upload the verification receipt
+        if: ${{ !cancelled() && (steps.native_verify.outcome == 'success' || steps.native_verify.outcome == 'failure') }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: verification-${{ matrix.architecture }}
