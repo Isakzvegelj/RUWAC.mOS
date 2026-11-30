@@ -127,7 +127,7 @@ final class WorkspaceTab: Identifiable {
             content: content, state: state, canRecreate: canRecreateTerminal,
             remoteTerminal: remoteTerminal, window: { [weak self] in self?.mountedHost?.window },
             recovery: { [weak self] action in
-                Task { await self?.recoverTerminal(action) }
+                Task { @MainActor [weak self] in await self?.recoverTerminal(action) }
             }))
         mountedHost = view
         return view
