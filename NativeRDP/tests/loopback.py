@@ -177,6 +177,12 @@ def verify(worker_executable, server_executable):
                 client.command(kind="resize", width=640, height=480, scale=100)
                 client.expect(lambda kind, value: kind == 16 and struct.unpack_from(">HH", value) == (640, 480))
                 print("Verified negotiated dynamic desktop resizing", flush=True)
+                layout_receipt = root / f"layout-{port}.json"
+                for scale in (200, 100):
+                    client.command(kind="resize", width=640, height=480, scale=scale)
+                    expected_layout = dict(width=640, height=480, scale=scale, device_scale_valid=True)
+                    wait_for(lambda: read_json(layout_receipt) == expected_layout)
+                print("Verified 200% and 100% Display Control layouts at unchanged dimensions", flush=True)
 
             manual_port = fixture["ports"][1]
             manual_token = token.replace(f"@{port}:", f"@{manual_port}:")

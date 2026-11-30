@@ -87,6 +87,7 @@ impl RdpServerInputHandler for InputReceipt {
 }
 struct Display {
     marker: Option<PathBuf>,
+    layout_receipt: PathBuf,
     size: Arc<std::sync::Mutex<DesktopSize>>,
     tx: tokio::sync::mpsc::Sender<DesktopSize>,
     rx: Option<tokio::sync::mpsc::Receiver<DesktopSize>>,
@@ -99,7 +100,7 @@ struct Updates {
     sequence: u32,
 }
 impl Display {
-    fn new(marker: Option<PathBuf>) -> Self {
+    fn new(marker: Option<PathBuf>, layout_receipt: PathBuf) -> Self {
         let (tx, rx) = tokio::sync::mpsc::channel(1);
         Self {
             size: Arc::new(std::sync::Mutex::new(DesktopSize {
@@ -109,6 +110,7 @@ impl Display {
             tx,
             rx: Some(rx),
             marker,
+            layout_receipt,
         }
     }
 }
@@ -142,7 +144,12 @@ impl RdpServerDisplay for Display {
         }
         if let Some(m) = layout.monitors().first() {
             let (w, h) = m.dimensions();
-            if w <= 4096 && h <= 4096 {
+            let _ = fixture_stamp(&self.layout_receipt, json!({
+                "width": w, "height": h, "scale": m.desktop_scale_factor(),
+                "device_scale_valid": m.device_scale_factor().is_some()
+            }));
+            let size = *self.size.lock().unwrap();
+            if w <= 4096 && h <= 4096 && (w, h) != (size.width.into(), size.height.into()) {
                 let _ = self.tx.try_send(DesktopSize {
                     width: w as u16,
                     height: h as u16,
@@ -241,6 +248,7 @@ async fn run(dir: PathBuf) -> anyhow::Result<()> {
             .with_display_handler(Display::new(
                 (std::env::var("RUWAC_FIXTURE_FRAME_MARKERS").as_deref() == Ok("1"))
                     .then(|| dir.join(format!("frame-marker-{tab}.json"))),
+                dir.join(format!("layout-{port}.json")),
             ))
             .with_bitmap_codecs(ironrdp::pdu::rdp::capability_sets::BitmapCodecs(Vec::new()))
             .with_cliprdr_factory(Some(Box::new(Factory(bridge.clone()))))

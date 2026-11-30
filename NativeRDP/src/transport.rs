@@ -30,6 +30,9 @@ use std::{
     time::Duration,
 };
 use x509_cert::der::Decode;
+
+const INITIAL_DESKTOP_SCALE: u32 = 100;
+
 /// ironrdp-displaycontrol 0.8 expects bare capabilities in its client processor,
 /// while the server and MS-RDPEDISP encode an eight-byte DISPLAYCONTROL_HEADER.
 /// Validate that header, then delegate capabilities and layout encoding upstream.
@@ -712,7 +715,7 @@ fn connector_config(username: String, password: String) -> connector::Config {
         performance_flags: PerformanceFlags::default(),
         // MS-RDPBCGR requires 100..500; zero also makes deviceScaleFactor
         // invalid and causes the server to ignore the pair.
-        desktop_scale_factor: 100,
+        desktop_scale_factor: INITIAL_DESKTOP_SCALE,
         hardware_id: None,
         license_cache: None,
         timezone_info: TimezoneInfo::default(),
@@ -997,6 +1000,7 @@ async fn run_session(
     .build();
     state.lock().unwrap().status = Some("Connected".into());
     let (mut reader, mut writer) = ironrdp_tokio::split_tokio_framed(framed);
+    let mut requested_desktop_scale = INITIAL_DESKTOP_SCALE;
     // Input queued during authentication belongs to the previous transport (or
     // an unready channel). Discard it before processing this connection's PDUs.
     // Fresh clipboard initialization is driven by the new channel callbacks.
@@ -1050,9 +1054,35 @@ async fn run_session(
             if queued.command.stale(state.lock().unwrap().generation) { continue; }
             let QueuedCommand { command, _permit, .. }=queued;
             match command {
-            Command::Resize(w,h,scale)=>{
-                let ready=active.get_dvc::<DisplayControlAdapter>().and_then(|d|d.channel_processor_downcast_ref::<DisplayControlAdapter>()).is_some_and(|d|d.0.ready());
-                if image.width()==w&&image.height()==h{state.lock().unwrap().status=Some(format!("Connected · remote {w}×{h}"));vec![]}else if ready && state.lock().unwrap().display_cap.is_some_and(|max|w as u64*h as u64<=max) {match encode_resize(&mut active,w,h,scale){Some(Ok(bytes))=>{{let mut st=state.lock().unwrap();st.display_request=Some((w,h));st.status=Some(format!("Display Control request {w}×{h}; awaiting framebuffer"));}vec![ActiveStageOutput::ResponseFrame(bytes)]},_=>{state.lock().unwrap().status=Some("Display Control rejected; local fit remains available".into());vec![]}}}else{state.lock().unwrap().status=Some("Display Control unsupported or not ready · local fit fallback".into());vec![]}
+            Command::Resize(w, h, scale) => {
+                let size_changed = (image.width(), image.height()) != (w, h);
+                if !size_changed && scale == requested_desktop_scale {
+                    state.lock().unwrap().status = Some(format!("Connected · remote {w}×{h}"));
+                    vec![]
+                } else {
+                    let ready = active.get_dvc::<DisplayControlAdapter>()
+                        .and_then(|d| d.channel_processor_downcast_ref::<DisplayControlAdapter>())
+                        .is_some_and(|d| d.0.ready());
+                    let within_cap = state.lock().unwrap().display_cap
+                        .is_some_and(|max| u64::from(w) * u64::from(h) <= max);
+                    if !ready || !within_cap {
+                        state.lock().unwrap().status = Some("Display Control unsupported or not ready · local fit fallback".into());
+                        vec![]
+                    } else if let Some(Ok(bytes)) = encode_resize(&mut active, w, h, scale) {
+                        requested_desktop_scale = scale;
+                        let mut st = state.lock().unwrap();
+                        if size_changed {
+                            st.display_request = Some((w, h));
+                            st.status = Some(format!("Display Control request {w}×{h}; awaiting framebuffer"));
+                        } else {
+                            st.status = Some(format!("Display Control scale requested · {scale}%"));
+                        }
+                        vec![ActiveStageOutput::ResponseFrame(bytes)]
+                    } else {
+                        state.lock().unwrap().status = Some("Display Control rejected; local fit remains available".into());
+                        vec![]
+                    }
+                }
             },
             Command::Assisted(text, epoch, expected, generation, submit)=>{
                 let mut completed=true;

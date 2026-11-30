@@ -66,7 +66,13 @@ final class RDPImageView: NSView {
     private var lastPointer: (x: Int, y: Int)?
     private var tracking: NSTrackingArea?
     private var resizeRequest: DispatchWorkItem?
-    private var lastViewport: NSSize = .zero
+    private struct Viewport: Equatable {
+        let width: Int
+        let height: Int
+        let scale: Int
+    }
+
+    private var lastViewport: Viewport?
     private var focusRequest = 0
     private var pendingMiddle: UUID?
     private var interceptedMiddle = false
@@ -108,6 +114,11 @@ final class RDPImageView: NSView {
 
     override var acceptsFirstResponder: Bool { true }
 
+    override func isAccessibilityElement() -> Bool { image != nil }
+    override func accessibilityRole() -> NSAccessibility.Role? { .image }
+    override func accessibilityLabel() -> String? { "Remote desktop" }
+    override func accessibilityHelp() -> String? { "Displays the remote screen as an image." }
+
     override func becomeFirstResponder() -> Bool {
         let accepted = super.becomeFirstResponder()
         if accepted { DispatchQueue.main.async { [weak self] in self?.refreshFocus() } }
@@ -121,6 +132,7 @@ final class RDPImageView: NSView {
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
+        updateViewport()
         NotificationCenter.default.removeObserver(self)
         guard let window else { deactivate(); return }
         NotificationCenter.default.addObserver(self, selector: #selector(windowActivated), name: NSWindow.didBecomeKeyNotification, object: window)
@@ -134,9 +146,13 @@ final class RDPImageView: NSView {
     func update(image: CGImage?, selected: Bool) {
         let newlySelected = selected && !self.selected
         let firstFrame = image != nil && self.image == nil
+        let lostFrame = image == nil && self.image != nil
         self.selected = selected
         self.image = image
         needsDisplay = true
+        if firstFrame || lostFrame {
+            NSAccessibility.post(element: superview ?? self, notification: .layoutChanged)
+        }
         if selected && (newlySelected || firstFrame) && image != nil {
             DispatchQueue.main.async { [weak self] in
                 guard let self, self.selected, self.image != nil else { return }
@@ -185,16 +201,26 @@ final class RDPImageView: NSView {
         updateViewport()
     }
 
+    override func viewDidChangeBackingProperties() {
+        super.viewDidChangeBackingProperties()
+        updateViewport()
+    }
+
     private func updateViewport() {
-        guard display == .dynamic, selected, image != nil, bounds.size != lastViewport else { return }
-        lastViewport = bounds.size
+        guard display == .dynamic, selected, image != nil, let window, !bounds.isEmpty else {
+            resizeRequest?.cancel()
+            resizeRequest = nil
+            lastViewport = nil
+            return
+        }
+        let viewport = Viewport(width: min(4096, max(200, Int(bounds.width) & ~1)),
+                                height: min(4096, max(200, Int(bounds.height))),
+                                scale: min(500, max(100, Int(window.backingScaleFactor * 100))))
+        guard viewport != lastViewport else { return }
+        lastViewport = viewport
         resizeRequest?.cancel()
         let update = DispatchWorkItem { [weak self] in
-            guard let self, self.selected, self.display == .dynamic else { return }
-            let width = min(4096, max(200, Int(self.bounds.width)))
-            let height = min(4096, max(200, Int(self.bounds.height)))
-            let scale = Int((self.window?.backingScaleFactor ?? 1) * 100)
-            self.resize?(width, height, max(100, min(500, scale)))
+            self?.resize?(viewport.width, viewport.height, viewport.scale)
         }
         resizeRequest = update
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3, execute: update)

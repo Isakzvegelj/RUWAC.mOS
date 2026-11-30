@@ -1,5 +1,5 @@
 {
-  "revision": "mac-acceptance-4",
+  "revision": "mac-acceptance-5",
   "features": [
     {
       "id": "C01",
@@ -221,13 +221,15 @@
     },
     {
       "id": "MAC-RETINA",
-      "capability": "Terminal coordinates on native backing scale; physical 1× and 2× displays",
+      "capability": "Terminal coordinates and Dynamic Remote Desktop scaling across display densities",
       "platforms": [
         "macOS"
       ],
       "status": "partial",
       "tests": [
-        "Tests/TerminalLinksTests.swift"
+        "Tests/TerminalLinksTests.swift",
+        "Tests/RDPCanvasTests.swift",
+        "NativeRDP/tests/loopback.py"
       ]
     },
     {
@@ -249,8 +251,11 @@
       "platforms": [
         "macOS"
       ],
-      "status": "pending-host-baseline",
-      "tests": []
+      "status": "partial",
+      "tests": [
+        "Tests/RDPCanvasTests.swift",
+        "Tests/FileTransferPickerTests.swift"
+      ]
     },
     {
       "id": "MAC-PRINTING",

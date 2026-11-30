@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## 0.4.94m3
+
+- Send Dynamic Remote Desktop scaling updates when display density changes, even at the same window size.
+- Expose the connected Remote Desktop framebuffer as a named image to macOS accessibility tools.
+
 ## 0.4.94m2
 
 - Attach native Files upload and download pickers to their workspace window.
