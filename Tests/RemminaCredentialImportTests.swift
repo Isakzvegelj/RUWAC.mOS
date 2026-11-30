@@ -1,8 +1,48 @@
+import CryptoKit
 import Foundation
 import Testing
 @testable import RUWAC
 
 struct RemminaCredentialImportTests {
+    private struct FedoraSecretServiceFixture: Decodable {
+        let port: Int
+        let identityFile: String
+        let knownHostsFile: String
+        let remoteDirectory: String
+        let expectedSHA256: String
+    }
+
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["RUWAC_FEDORA_SECRET_SERVICE_FIXTURE"] != nil))
+    func retrievesTheReviewedCredentialFromFedoraSecretService() async throws {
+        let filename = try #require(ProcessInfo.processInfo.environment["RUWAC_FEDORA_SECRET_SERVICE_FIXTURE"])
+        let fixture = try JSONDecoder().decode(FedoraSecretServiceFixture.self,
+                                               from: Data(contentsOf: URL(filePath: filename)))
+        try #require((1024...65535).contains(fixture.port))
+        try #require(Machine.syntax(fixture.remoteDirectory, #"\A/tmp/ruwac-keyring-fixture\.[a-zA-Z0-9]+\z"#))
+        try #require(Machine.syntax(fixture.expectedSHA256, #"\A[0-9a-f]{64}\z"#))
+        let ssh = SSHPreferences(identityFile: fixture.identityFile, knownHostsFile: fixture.knownHostsFile)
+        let source = Machine(name: "Fedora keyring fixture", host: "127.0.0.1", user: "fixture", port: fixture.port,
+                             details: MachineDetails(ssh: ssh))
+        let target = Machine(name: "Reviewed fixture", details: MachineDetails(connection: .remoteDesktop,
+            rdp: RDPPreferences(host: "desk.example", port: 3390, username: "fixture", domain: "Example")))
+        let destination = try RemminaCredentialImport.Destination(target, kind: .rdp)
+        let migrated = try await RemminaCredentialImport.retrieve(from: source,
+            path: fixture.remoteDirectory + "/valid.remmina", for: destination)
+        let digest = SHA256.hash(data: Data(migrated.utf8)).map { String(format: "%02x", $0) }.joined()
+        #expect(digest == fixture.expectedSHA256)
+
+        for (profile, message) in [
+            ("missing", "The selected password is missing or the Remmina keyring is locked on Linux."),
+            ("other-account", "The Linux Remmina profile and the reviewed endpoint differ. Check the host, port, protocol, and account."),
+            ("symlink", "The Linux source could not read the selected Remmina profile.")
+        ] {
+            let path = fixture.remoteDirectory + "/" + profile + ".remmina"
+            await #expect(throws: DesktopError.failed(message)) {
+                try await RemminaCredentialImport.retrieve(from: source, path: path, for: destination)
+            }
+        }
+    }
+
     @Test func keepsProtectedOutputSeparateAndEnforcesItsBound() async throws {
         let generated = Data(UUID().uuidString.utf8)
         let result = try await SSHCommand(executable: "/bin/sh", outputLimit: 128)

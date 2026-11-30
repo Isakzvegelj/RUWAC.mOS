@@ -1,5 +1,5 @@
 {
-  "revision": "mac-acceptance-5",
+  "revision": "mac-acceptance-6",
   "features": [
     {
       "id": "C01",
@@ -148,6 +148,20 @@
         "Tests/SSHKeyAccessTests.swift",
         "Tests/SSHKeyAuthorizationTests.swift",
         "Tests/SSHHostShortcutsTests.swift"
+      ]
+    },
+    {
+      "id": "MAC-REMMINA-CREDENTIALS",
+      "capability": "Review and retrieve a selected Remmina credential through verified SSH, then scope it to its destination",
+      "platforms": [
+        "macOS",
+        "Fedora source"
+      ],
+      "status": "partial",
+      "tests": [
+        "Tests/RemminaCredentialImportTests.swift",
+        "Tests/RemminaBulkCredentialsTests.swift",
+        "Tests/Fixtures/fedora-secret-service.sh"
       ]
     },
     {

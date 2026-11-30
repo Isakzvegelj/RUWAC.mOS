@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add optional native acceptance against an actual Fedora Secret Service through host-key-pinned OpenSSH.
+
 ## 0.4.94m3
 
 - Send Dynamic Remote Desktop scaling updates when display density changes, even at the same window size.

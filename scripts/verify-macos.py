@@ -174,6 +174,10 @@ def verify(args):
                 test_env["TEST_RUNNER_RUWAC_OLDER_ENGINE"] = str(args.older_engine)
             if args.previous_engine:
                 test_env["TEST_RUNNER_RUWAC_PREVIOUS_PORT_ENGINE"] = str(args.previous_engine)
+            if args.fedora_secret_service:
+                if not args.fedora_secret_service.is_file():
+                    raise ValueError("The private Fedora Secret Service fixture descriptor is missing.")
+                test_env["TEST_RUNNER_RUWAC_FEDORA_SECRET_SERVICE_FIXTURE"] = str(args.fedora_secret_service)
             try:
                 native_log = run("app-tests", xcode + [
                     "test", "-destination", f"platform=macOS,arch={arch}", "-derivedDataPath", str(output / "debug"),
@@ -189,9 +193,12 @@ def verify(args):
                         print(f"XCTest summary unavailable: {error}", flush=True)
                 raise
         tested = native_log.read_text(errors="replace")
-        for name in ("revealsOnlyVerifiedLocalDownloads", "opensSavedLayoutWithTheSameAuthenticatedRDPAndFilesViews",
-                     "authorizesOnlyTheReviewedKeyThroughRealOpenSSH",
-                     "deliversOnlyTheConfirmedMousePairToTheAuthenticatedRDPServer"):
+        required_tests = ["revealsOnlyVerifiedLocalDownloads", "opensSavedLayoutWithTheSameAuthenticatedRDPAndFilesViews",
+                          "authorizesOnlyTheReviewedKeyThroughRealOpenSSH",
+                          "deliversOnlyTheConfirmedMousePairToTheAuthenticatedRDPServer"]
+        if args.fedora_secret_service:
+            required_tests.append("retrievesTheReviewedCredentialFromFedoraSecretService")
+        for name in required_tests:
             if not re.search(r"Test " + name + r"\([^\n]*\) passed", tested):
                 raise RuntimeError(f"Required fixture produced no passing test: {name}")
 
@@ -264,6 +271,14 @@ def verify(args):
         "executables_sha256": {str(binary.relative_to(app)): hash_file(binary) for binary in binaries},
         "created_utc": datetime.now(timezone.utc).isoformat(),
     }
+    if args.fedora_secret_service:
+        helper = Path("Contents/Resources/Resources/RemminaCredential.py")
+        tested_helper = hash_file(tested_app / helper)
+        if hash_file(app / helper) != tested_helper or hash_file(unpacked / "RUWAC.app" / helper) != tested_helper:
+            raise RuntimeError("The Fedora migration helper differs between the verified builds and archive.")
+        receipt["fedora_secret_service"] = {"transport": "host-key-pinned OpenSSH to a disposable Fedora guest",
+                                           "helper_sha256": tested_helper,
+                                           "test": "retrievesTheReviewedCredentialFromFedoraSecretService"}
     (output / "receipt.json").write_text(json.dumps(receipt, indent=2) + "\n")
     print("Verified committed source and development archive; wrote receipt.json", flush=True)
 
@@ -304,6 +319,8 @@ if __name__ == "__main__":
     parser.add_argument("--swift-packages", type=lambda value: Path(value).resolve())
     parser.add_argument("--older-engine", type=lambda value: Path(value).resolve())
     parser.add_argument("--previous-engine", type=lambda value: Path(value).resolve())
+    parser.add_argument("--fedora-secret-service", type=lambda value: Path(value).resolve(),
+                        help="Require native credential retrieval against an isolated Fedora guest descriptor.")
     try:
         verify(parser.parse_args())
     except (ValueError, RuntimeError, subprocess.SubprocessError, OSError) as error:

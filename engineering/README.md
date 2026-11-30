@@ -21,6 +21,12 @@ The JSON receipt binds the Git commit and tree, source archive, exact upstream v
 
 GitHub checks are `Public source checks`, `macOS verification (arm64)`, `macOS verification (x86_64)`, and the separate `Dependency advisories` job. Required checks should protect `main` where repository settings permit. Keep the known dependency findings visible. Hosted runs use no private credentials or production hosts and upload only their verification receipts. Keep local raw diagnostics to the operator that owns the machine.
 
+## Fedora Secret Service acceptance
+
+Use a disposable Fedora guest with a dedicated non-root account named `fixture`, a running systemd user D-Bus, host-key-pinned SSH exposed on a Mac loopback port, and the Fedora `libsecret` and `gnome-keyring` packages. Use an isolated guest without host folder or SSH agent sharing. Keep its private identity and pinned host key files outside the checkout. Ensure the guest user session persists between SSH invocations.
+
+Run `bash -s < Tests/Fixtures/fedora-secret-service.sh` through the guest's verified SSH session. The script creates a generated Unicode credential and four synthetic profiles, then prints a JSON object with `remoteDirectory` and `expectedSHA256`. Save it privately and add the loopback SSH `port` as a number, along with absolute `identityFile` and `knownHostsFile` paths. Point `scripts/verify-macos.py` at the file with `--fedora-secret-service`. The receipt requires successful native retrieval and refusals for a missing item, an unreviewed account and a symlink. It binds the helper digest across the tested, built and archived apps. The ordinary suite also protects destination checks, import bookkeeping and generated failure cases. A real Fedora user bus and a disposable keyring establish migration from Fedora without using a personal keyring or a production endpoint.
+
 ## Distribution
 
 The verifier creates and re-opens an ad-hoc development archive. A normal user installation has separate Developer ID, notarization, Gatekeeper, signed archive and Homebrew acceptance. Preserve the existing cask and distribution identities until their verified replacement. Repository-only verification changes preserve the application version and build number.
