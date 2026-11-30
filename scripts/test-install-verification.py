@@ -2,11 +2,14 @@
 """Exercise install integrity with generated archives and app trees."""
 import hashlib
 import importlib.util
+import json
 from pathlib import Path
 import plistlib
 import stat
+import subprocess
 import tempfile
 import unittest
+from unittest.mock import patch
 from zipfile import ZipFile, ZipInfo
 
 
@@ -83,6 +86,41 @@ class InstallVerificationTests(unittest.TestCase):
         for port in ("0.4.96m0", "0.4.96m10", "0.4.096", "0.4.96m"):
             with self.subTest(port=port), self.assertRaises(ValueError):
                 install.native_version(port)
+
+    def test_binds_project_metadata_and_build_to_the_tag(self):
+        repo = self.root / "source"
+        repo.mkdir()
+
+        def git(*args):
+            return subprocess.check_output(["git", "-C", str(repo), *args], text=True).strip()
+
+        git("init", "--quiet")
+        (repo / "engineering").mkdir()
+        (repo / "engineering/upstream.json").write_text(json.dumps({"product_version": "1.2.3"}))
+        (repo / "project.yml").write_text(
+            '  MARKETING_VERSION: "1.2.31"\n  CURRENT_PROJECT_VERSION: "42"\n'
+            '  RUWAC_PORT_REVISION: "1"\n  PRODUCT_BUNDLE_IDENTIFIER: com.pzb.ruwac.mac\n'
+        )
+        git("add", "engineering/upstream.json", "project.yml")
+        git("-c", "user.name=fixture", "-c", "user.email=fixture@example.invalid",
+            "-c", "commit.gpgsign=false", "commit", "--quiet", "-m", "fixture")
+        commit = git("rev-parse", "HEAD")
+        # These synthetic identities exist only inside this temporary repository.
+        git("-c", "tag.gpgSign=false", "tag", "v1.2.3m1")
+        remote = self.root / "fixture.git"
+        git("clone", "--quiet", "--bare", ".", str(remote))
+        with patch.object(install, "DISTRIBUTION", repo / "Distribution"), patch.object(
+            install, "GITHUB", str(remote.with_suffix(""))
+        ):
+            (repo / "Distribution").mkdir()
+            result = install.verify_release_ref("1.2.3m1", commit, "1.2.31", 42)
+            self.assertEqual(result, {"tag": "v1.2.3m1", "commit": commit, "public": True})
+            with self.assertRaisesRegex(ValueError, "CURRENT_PROJECT_VERSION"):
+                install.verify_release_ref("1.2.3m1", commit, "1.2.31", 43)
+            with self.assertRaisesRegex(ValueError, "already points to"):
+                install.verify_release_ref("1.2.3m1", "0" * 40, "1.2.31", 42)
+            with self.assertRaisesRegex(ValueError, "missing"):
+                install.verify_release_ref("1.2.3m2", commit, "1.2.32", 43)
 
     def test_checks_all_installed_bytes_and_paths(self):
         asset = "Contents/Resources/sample.txt"

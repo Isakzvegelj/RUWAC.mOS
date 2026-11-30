@@ -141,6 +141,8 @@ def verify_release_ref(port, commit, version, build):
     require(recorded_core.returncode == 0 and
             json.loads(recorded_core.stdout)["product_version"] == port.split("m")[0],
             "Tagged source disagrees with the approved Fedora base.")
+    if "m" in port:
+        settings["RUWAC_PORT_REVISION"] = port.split("m")[1]
     for key, value in settings.items():
         pattern = rf"^ +{key}: +(?:\"{re.escape(value)}\"|{re.escape(value)}) *$"
         require(re.search(pattern, project.stdout, re.MULTILINE),
