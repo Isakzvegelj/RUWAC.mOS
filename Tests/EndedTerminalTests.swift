@@ -6,12 +6,25 @@ import Testing
 @MainActor
 struct EndedTerminalTests {
     @Test func hostedRecoveryActionReachesItsEndedTab() async throws {
+        let (root, engine, daemon) = try startDaemon()
+        defer { try? FileManager.default.removeItem(at: root) }
+        defer { if daemon.isRunning { daemon.terminate() }; daemon.waitUntilExit() }
+        try await waitUntil { FileManager.default.fileExists(atPath: engine.socket) }
+
+        let command = TerminalLaunch(executable: "/bin/sh", arguments: ["-c", "exit 0"])
+        let created = try await engine.create(name: "Ended", command: command, keepEnded: true)
         let inventory = WorkspaceInventory(detached: true)
         defer { inventory.closeConnections() }
-        let tab = WorkspaceTab(title: "Ended", icon: "terminal", content: .terminal(TerminalRecipe.localShell),
+        let tab = WorkspaceTab(title: "Ended", icon: "terminal", content: .terminal(created.launch),
+                               session: created.session, sessionSocket: created.socket,
                                restoredLaunch: { throw DesktopError.failed("Generated recovery request") })
         inventory.adopt(tab)
-        tab.state.terminalEnded = true
+        let (shown, mount) = window()
+        defer { shown.close() }
+        let surface = tab.state.terminal(for: created.launch)
+        mount.attach(surface, owned: false)
+        try await waitUntil { tab.state.terminalEnded && !surface.view.process.running }
+
         tab.hostingView.rootView.recovery(.recreate)
         try await waitUntil { tab.state.recoveryIssue == "Generated recovery request" }
         #expect(!tab.state.recoveringTerminal && tab.state.terminalEnded)
