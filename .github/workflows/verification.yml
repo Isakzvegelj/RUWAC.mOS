@@ -38,6 +38,7 @@ jobs:
           EVENT_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
           git diff --check HEAD^ HEAD
+          python3 -B scripts/test-package-verification.py
           python3 -B scripts/public-files.py --tracked
           python3 -B scripts/privacy-check.py --outgoing "$EVENT_BASE"
           RUWAC_GITLEAKS="$RUNNER_TEMP/validators/gitleaks" python3 -B scripts/test-privacy-check.py
