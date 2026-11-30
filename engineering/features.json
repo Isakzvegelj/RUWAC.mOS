@@ -46,11 +46,12 @@
         "primary",
         "macOS"
       ],
-      "status": "partial",
+      "status": "fixture-verified",
       "tests": [
         "Tests/Fixtures/protocol.py",
         "Tests/Fixtures/client_focus.py"
-      ]
+      ],
+      "acceptance": "Five concurrent clients deliver each whole chunk once in any order. Identical retries write once and changed parameters with the same key are refused."
     },
     {
       "id": "C05",
@@ -96,10 +97,11 @@
         "primary",
         "macOS"
       ],
-      "status": "partial",
+      "status": "fixture-verified",
       "tests": [
         "Tests/Fixtures/protocol.py"
-      ]
+      ],
+      "acceptance": "An active subscriber receives a later state.changed revision. A separate waiting connection matches newly delivered PTY output and an absent marker times out."
     },
     {
       "id": "C09",

@@ -3,6 +3,7 @@ from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 from pathlib import Path
+import select
 import socket
 import stat
 from statistics import median
@@ -106,14 +107,15 @@ def verify_concurrent_writes(endpoint, pane, recorded, expected):
     expected += b"replay"
     eventually(lambda: recorded.read_bytes() == expected)
 
-    # Both orders are valid. Each independently keyed write must arrive whole and once.
-    left, right = "left" * 16, "RIGHT" * 16
-    write_together([(uuid.uuid4().hex, left), (uuid.uuid4().hex, right)])
-    possible = (expected + (left + right).encode(), expected + (right + left).encode())
-    eventually(lambda: recorded.read_bytes() in possible)
+    chunks = [letter * 64 for letter in "abcde"]
+    write_together([(uuid.uuid4().hex, chunk) for chunk in chunks])
+    size = len(chunks[0])
+    eventually(lambda: recorded.stat().st_size >= len(expected) + len(chunks) * size)
     observed = recorded.read_bytes()
-    assert observed in possible
-    print("C04 concurrent retries write once and independent writes arrive as complete messages")
+    assert observed.startswith(expected)
+    tail = observed[len(expected):]
+    assert sorted(tail[i:i + size] for i in range(0, len(tail), size)) == [chunk.encode() for chunk in chunks]
+    print("C04 five independent clients deliver each intact chunk once in any order")
     return observed
 
 
@@ -129,8 +131,15 @@ def verify_subscription(endpoint, request, session, pane, recorded, expected):
             assert (live_pane()["rows"], live_pane()["cols"]) == (20, 70)
             ack = subscriber.call("events.subscribe")
             assert ack["subscribed"] is True
-            marker = b"watch"
-            request("pane.sendText", {"pane": pane, "text": marker.decode()})
+            marker = uuid.uuid4().hex[:12].encode()
+            with Client(endpoint) as waiting:
+                assert waiting.call("health")["ok"]
+                identifier = uuid.uuid4().hex
+                send_frame(waiting.stream, {"version": 0, "id": identifier, "method": "pane.wait",
+                                            "params": {"pane": pane, "contains": marker.hex(), "timeout_ms": 5000}})
+                assert not select.select([waiting.stream], [], [], 0.05)[0], "Wait replied before marker delivery"
+                request("pane.sendText", {"pane": pane, "text": marker.decode()})
+                assert read_reply(waiting.stream, identifier)["result"]["matched"]
             event = read_frame(subscriber.stream)
             assert event["version"] == 0 and event["event"] == "state.changed"
             assert event["revision"] > ack["revision"]
@@ -223,6 +232,7 @@ def verify(binary):
             parameters = {"pane": pane, "text": "once"}
             request("pane.sendText", parameters, key=key)
             request("pane.sendText", parameters, key=key)
+            request("pane.sendText", {"pane": pane, "text": "changed"}, key=key, error="IDEMPOTENCY_CONFLICT")
             eventually(lambda: recorded.read_bytes() == expected + b"once")
             capture = "SEEN:" + b"once".hex()
             request("pane.wait", {"pane": pane, "contains": capture, "timeout_ms": 5000})
