@@ -11,6 +11,8 @@ import tempfile
 import time
 import uuid
 
+import tui_startup
+
 
 def exact(stream, size):
     result = bytearray()
@@ -22,8 +24,52 @@ def exact(stream, size):
     return result
 
 
-def eventually(action):
-    deadline = time.monotonic() + 6
+def send_frame(stream, payload):
+    data = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+    stream.sendall(struct.pack(">I", len(data)) + data)
+
+
+def read_reply(stream, identifier):
+    count = struct.unpack(">I", exact(stream, 4))[0]
+    assert 0 < count <= 1_048_576
+    reply = json.loads(exact(stream, count))
+    assert reply["id"] == identifier and reply["version"] == 0
+    assert ("result" in reply) != ("error" in reply)
+    return reply
+
+
+class Client:
+    def __init__(self, endpoint):
+        self.stream = socket.socket(socket.AF_UNIX)
+        try:
+            self.stream.settimeout(10)
+            self.stream.connect(str(endpoint))
+        except OSError:
+            self.stream.close()
+            raise
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        self.stream.close()
+
+    def call(self, method, params=None, *, version=0, key=None, error=None):
+        identifier = uuid.uuid4().hex
+        payload = {"version": version, "id": identifier, "method": method, "params": params or {}}
+        if key:
+            payload["idempotency_key"] = key
+        send_frame(self.stream, payload)
+        reply = read_reply(self.stream, identifier)
+        if error:
+            assert reply.get("error", {}).get("code") == error, f"{method} did not return {error}"
+            return reply["error"]
+        assert "result" in reply, f"{method} returned {reply['error']['code']}"
+        return reply["result"]
+
+
+def eventually(action, timeout=6):
+    deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         try:
             if action():
@@ -41,28 +87,13 @@ def verify(binary):
         endpoint = root / "control.sock"
         recorded = root / "input"
         cli = [binary, "--socket", str(endpoint)]
-        env = {**os.environ, "XDG_RUNTIME_DIR": directory, "RUWAC_STATE_FILE": str(root / "history.json")}
+        env = {**os.environ, "XDG_RUNTIME_DIR": directory, "RUWAC_STATE_FILE": str(root / "history.json"),
+               "TERM": "xterm-256color"}
         engine = subprocess.Popen(cli + ["serve"], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
         def request(method, params=None, version=0, key=None, error=None):
-            identifier = uuid.uuid4().hex
-            payload = {"version": version, "id": identifier, "method": method, "params": params or {}}
-            if key:
-                payload["idempotency_key"] = key
-            data = json.dumps(payload, ensure_ascii=False).encode("utf-8")
-            with socket.socket(socket.AF_UNIX) as stream:
-                stream.settimeout(10)
-                stream.connect(str(endpoint))
-                stream.sendall(struct.pack(">I", len(data)) + data)
-                count = struct.unpack(">I", exact(stream, 4))[0]
-                assert 0 < count <= 1_048_576
-                reply = json.loads(exact(stream, count))
-            assert reply["id"] == identifier and reply["version"] == 0
-            assert ("result" in reply) != ("error" in reply)
-            if error:
-                assert reply["error"]["code"] == error
-                return
-            return reply["result"]
+            with Client(endpoint) as client:
+                return client.call(method, params, version=version, key=key, error=error)
 
         try:
             eventually(lambda: endpoint.exists() and request("health")["ok"])
@@ -103,6 +134,19 @@ def verify(binary):
             request("pane.wait", {"pane": pane, "contains": "absent-fixture-marker", "timeout_ms": 30}, error="TIMEOUT")
             assert recorded.read_bytes() == expected + b"once"
             print("C04 same-key replay writes once; C08 wait observes capture and reports timeout")
+
+            tui_startup.verify(cli, env, request, created, recorded, expected + b"once", eventually)
+
+            with socket.socket(socket.AF_UNIX) as stream:
+                stream.settimeout(6)
+                stream.connect(str(endpoint))
+                # Prove that Darwin's same-user peer check finished before closing.
+                send_frame(stream, {"version": 0, "id": "ready-to-stop", "method": "health", "params": {}})
+                assert read_reply(stream, "ready-to-stop")["result"]["ok"]
+                send_frame(stream, {"version": 0, "id": "stop-no-reader", "method": "daemon.stop", "params": {}})
+            assert engine.wait(timeout=8) == 0, "Daemon did not exit cleanly after a disconnected shutdown client"
+            eventually(lambda: not endpoint.exists())
+            print("C10 daemon exits and removes its listener after the shutdown client disconnects")
         finally:
             if engine.poll() is None:
                 engine.terminate()

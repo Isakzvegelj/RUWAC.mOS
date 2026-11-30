@@ -224,6 +224,8 @@ def verify(args):
         raise RuntimeError("Packaged application and engine version disagree.")
 
     python("protocol-receiver", "Tests/Fixtures/protocol.py", engine)
+    with tempfile.TemporaryDirectory(prefix="rwfocus-", dir="/private/tmp") as focus_fixture:
+        python("terminal-focus", "Tests/Fixtures/client_focus.py", "--binary", engine, "--evidence", focus_fixture)
     python("terminal-pty", "NativeEngine/tests/macos-session.py", engine)
     python("files-loopback", "NativeFiles/tests/loopback.py", binary_dir / "ruwac-macos-files", executables[0])
     python("rdp-loopback", "NativeRDP/tests/loopback.py", binary_dir / "ruwac-macos-rdp", rdp_peer)

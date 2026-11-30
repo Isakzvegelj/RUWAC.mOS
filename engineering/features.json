@@ -1,5 +1,5 @@
 {
-  "revision": "mac-acceptance-2",
+  "revision": "mac-acceptance-3",
   "features": [
     {
       "id": "C01",
@@ -20,8 +20,11 @@
         "primary",
         "macOS"
       ],
-      "status": "pending-host-baseline",
-      "tests": []
+      "status": "fixture-verified",
+      "tests": [
+        "Tests/Fixtures/protocol.py",
+        "Tests/Fixtures/tui_startup.py"
+      ]
     },
     {
       "id": "C03",
@@ -30,9 +33,10 @@
         "primary",
         "macOS"
       ],
-      "status": "partial",
+      "status": "fixture-verified",
       "tests": [
-        "Tests/WorkspaceInventoryTests.swift"
+        "Tests/WorkspaceInventoryTests.swift",
+        "Tests/Fixtures/client_focus.py"
       ]
     },
     {
@@ -44,7 +48,8 @@
       ],
       "status": "partial",
       "tests": [
-        "Tests/Fixtures/protocol.py"
+        "Tests/Fixtures/protocol.py",
+        "Tests/Fixtures/client_focus.py"
       ]
     },
     {
@@ -114,8 +119,10 @@
         "primary",
         "macOS"
       ],
-      "status": "pending-host-baseline",
-      "tests": []
+      "status": "fixture-verified",
+      "tests": [
+        "Tests/Fixtures/protocol.py"
+      ]
     },
     {
       "id": "C11",
@@ -126,7 +133,8 @@
       ],
       "status": "partial",
       "tests": [
-        "NativeEngine/tests/macos-session.py"
+        "NativeEngine/tests/macos-session.py",
+        "Tests/Fixtures/client_focus.py"
       ]
     },
     {
