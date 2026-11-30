@@ -1,0 +1,14 @@
+{
+  "crate": "sspi",
+  "version": "0.22.1",
+  "source": "https://crates.io/crates/sspi/0.22.1",
+  "repository": "https://github.com/Devolutions/sspi-rs",
+  "commit": "b1cad7bdb6797b3fd0c5407151156e79c6113482",
+  "crate_sha256": "0ba1a7917e4b446ede2a46132968957cb1c7ecf7152a86aa6a005da56e382104",
+  "license": "MIT OR Apache-2.0",
+  "modified_files": [
+    "Cargo.toml",
+    "src/pku2u/mod.rs",
+    "README.md"
+  ]
+}

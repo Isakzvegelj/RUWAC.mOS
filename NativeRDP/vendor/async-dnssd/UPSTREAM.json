@@ -1,0 +1,19 @@
+{
+  "crate": "async-dnssd",
+  "version": "0.5.1",
+  "source": "https://crates.io/crates/async-dnssd/0.5.1",
+  "repository": "https://github.com/stbuehler/rust-async-dnssd",
+  "commit": "42ce6ab34b7aef31f9201549337120b953ebb9ba",
+  "crate_sha256": "3d49ffe175ab45bbfd74b548313d9d7cdfff27161a94b007b52eeeb5f9aaa15e",
+  "license": "MIT",
+  "modified_files": [
+    "Cargo.toml",
+    "src/service/browse.rs",
+    "src/service/connection.rs",
+    "src/service/enumerate_domains.rs",
+    "src/service/query_record.rs",
+    "src/service/register.rs",
+    "src/service/resolve.rs",
+    "src/timeout_stream.rs"
+  ]
+}

@@ -1,0 +1,25 @@
+{
+  "crate": "picky",
+  "version": "7.0.0-rc.26",
+  "source": "https://crates.io/crates/picky/7.0.0-rc.26",
+  "repository": "https://github.com/Devolutions/picky-rs",
+  "commit": "f99da8b9a77e56e4cf4e1940dfe3a410365d84c7",
+  "crate_sha256": "07ad9686b270be4eb3f3c23027d202ad488a25c2bec6d6be20c2164b28d2c86c",
+  "license": "MIT OR Apache-2.0",
+  "modified_files": [
+    "Cargo.toml",
+    "src/http/http_signature.rs",
+    "src/http/mod.rs",
+    "src/jose/jwe.rs",
+    "src/jose/jwt.rs",
+    "src/key/mod.rs",
+    "src/pkcs12/safe_bag.rs",
+    "src/putty/private_key.rs",
+    "src/signature.rs",
+    "src/ssh/certificate.rs",
+    "src/ssh/encode.rs",
+    "src/ssh/private_key.rs",
+    "src/x509/mod.rs",
+    "src/x509/pkcs7/authenticode.rs"
+  ]
+}
