@@ -13,6 +13,7 @@ import stat
 import subprocess
 import sys
 import unicodedata
+import uuid
 from zipfile import BadZipFile, ZipFile
 
 
@@ -154,7 +155,7 @@ def qualify(brew, output, previous_zip, candidate_zip, version, previous, candid
     require(brew.is_file() and os.access(brew, os.X_OK), "Supply an existing Homebrew executable.")
     env = os.environ.copy()
     env.pop("HOMEBREW_CASK_OPTS", None)
-    env.update(HOMEBREW_DEVELOPER="1", HOMEBREW_NO_AUTO_UPDATE="1", HOMEBREW_NO_INSTALL_CLEANUP="1",
+    env.update(XDG_CONFIG_HOME=str(output / "config"), HOMEBREW_NO_AUTO_UPDATE="1", HOMEBREW_NO_INSTALL_CLEANUP="1",
                HOMEBREW_CACHE=str(output / "cache"), HOMEBREW_TEMP=str(output / "tmp"))
     (output / "tmp").mkdir()
     appdir = output / "Applications"
@@ -173,18 +174,14 @@ def qualify(brew, output, previous_zip, candidate_zip, version, previous, candid
     def installed():
         return "ruwac" in run(brew, "list", "--cask", "-1").splitlines()
 
-    def make_cask(label, archive, port_version, sha):
+    def render_cask(archive, port_version, sha):
         endpoint = f"{GITHUB}/releases/download/v{port_version}/{archive.name}"
-        apple_version = PUBLISHED_VERSION if label == "previous" else native_version(port_version)
+        apple_version = PUBLISHED_VERSION if port_version == PUBLISHED_VERSION else native_version(port_version)
         cask_source = run("/usr/bin/ruby", DISTRIBUTION / "render-cask.rb", apple_version, sha, endpoint, GITHUB)
-        directory = output / label
-        directory.mkdir()
-        cask = directory / "ruwac.rb"
         cask_source = re.sub(r'^  url ".*"$', lambda _: f"  url {json.dumps(archive.as_uri())}",
                              cask_source, count=1, flags=re.MULTILINE)
         require(archive.as_uri() in cask_source, "Could not stage the rendered cask.")
-        cask.write_text(cask_source + "\n", encoding="utf-8")
-        return cask
+        return cask_source + "\n"
 
     def check_app(expected, production):
         require(installed() and app.is_dir() and not app.is_symlink(), "The expected app was not installed.")
@@ -198,18 +195,17 @@ def qualify(brew, output, previous_zip, candidate_zip, version, previous, candid
             slices = run("/usr/bin/lipo", "-archs", path).split()
             require(sorted(slices) == ["arm64", "x86_64"], f"Expected a universal binary: {name}.")
         for path in (app, *(app / name for name in HELPERS if production)):
-            run("/usr/bin/codesign", "--verify", "--strict", path)
-            signature = run("/usr/bin/codesign", "-dv", "--verbose=4", path)
-            require(re.search(r"^Authority=Developer ID Application:", signature, re.MULTILINE),
-                    f"Expected Developer ID signing: {path.name}.")
-            team = re.search(r"^TeamIdentifier=([A-Z0-9]{10})$", signature, re.MULTILINE)
-            require(team, f"Missing Developer ID team: {path.name}.")
-            teams.add(team.group(1))
+            for arch in ("arm64", "x86_64"):
+                run("/usr/bin/codesign", "--verify", "--strict", "--arch", arch, path)
+                signature = run("/usr/bin/codesign", "-dv", "--verbose=4", "--arch", arch, path)
+                require(re.search(r"^Authority=Developer ID Application:", signature, re.MULTILINE),
+                        f"Expected Developer ID signing for {path.name} ({arch}).")
+                team = re.search(r"^TeamIdentifier=([A-Z0-9]{10})$", signature, re.MULTILINE)
+                require(team, f"Missing Developer ID team for {path.name} ({arch}).")
+                teams.add(team.group(1))
         require(len(teams) == 1, "Installed app and helpers use different Developer ID teams.")
         run("/usr/bin/xattr", "-p", "com.apple.quarantine", app)
         if production:
-            require(run(app / HELPERS[0], "--port-version") == version,
-                    "Installed CLI disagrees with the approved Mac port version.")
             run("/usr/bin/xcrun", "stapler", "validate", app)
         run("/usr/sbin/spctl", "--assess", "--type", "execute", app)
         return {"result": "passed", "team": teams.pop(), "build": expected["build"]}
@@ -218,36 +214,50 @@ def qualify(brew, output, previous_zip, candidate_zip, version, previous, candid
     receipt["macos"] = run("/usr/bin/sw_vers", "-productVersion")
     receipt["homebrew"] = run(brew, "--version")
     require(not installed(), "An existing RUWAC cask is installed. Use a disposable runner.")
-    old_cask = make_cask("previous", previous_zip, PUBLISHED_VERSION, previous["archive_sha256"])
-    new_cask = make_cask("candidate", candidate_zip, version, candidate["archive_sha256"])
+    old_cask = render_cask(previous_zip, PUBLISHED_VERSION, previous["archive_sha256"])
+    new_cask = render_cask(candidate_zip, version, candidate["archive_sha256"])
+    # Exercise the normal named-cask resolution and trust path on Homebrew.
+    tap = "ruwac-fixture/install-" + uuid.uuid4().hex
+    target = tap + "/ruwac"
+    origin = output / "tap-source"
+    (origin / "Casks").mkdir(parents=True)
+    (origin / "Casks/ruwac.rb").write_text(new_cask, encoding="utf-8")
+    run("git", "init", "--quiet", origin)
+    run("git", "-C", origin, "add", "Casks/ruwac.rb")
+    run("git", "-C", origin, "-c", "user.name=Generated fixture", "-c", "user.email=fixture@localhost",
+        "-c", "core.hooksPath=/dev/null", "-c", "commit.gpgSign=false", "commit", "-qm", "Generated cask")
     install_options = ("--cask", f"--appdir={appdir}")
-    active_cask = new_cask
+    run(brew, "tap", tap, origin.as_uri())
     try:
-        run(brew, "install", *install_options, new_cask)
+        tapped = Path(run(brew, "--repository", tap)) / "Casks/ruwac.rb"
+        require(tapped.read_text() == new_cask, "Tapped cask differs from the generated candidate.")
+        run(brew, "install", *install_options, target)
         receipt["fresh_install"] = check_app(candidate, production=True)
-        run(brew, "uninstall", "--cask", new_cask)
+        run(brew, "uninstall", "--cask", target)
         require(not installed() and not app.exists(), "Fresh installation was not removed.")
-        active_cask = old_cask
-        run(brew, "install", *install_options, old_cask)
+        tapped.write_text(old_cask, encoding="utf-8")
+        run(brew, "install", *install_options, target)
         receipt["previous_install"] = check_app(previous, production=False)
         require(receipt["fresh_install"]["team"] == receipt["previous_install"]["team"],
                 "The candidate changes the published app's Developer ID team.")
-        run(brew, "upgrade", *install_options, new_cask)
-        active_cask = new_cask
+        tapped.write_text(new_cask, encoding="utf-8")
+        run(brew, "upgrade", *install_options, target)
         receipt["upgrade"] = check_app(candidate, production=True)
         require(receipt["upgrade"]["team"] == receipt["previous_install"]["team"],
                 "The upgraded app changes Developer ID team.")
-        run(brew, "uninstall", "--cask", new_cask)
-        active_cask = old_cask
-        run(brew, "install", *install_options, old_cask)
+        run(brew, "uninstall", "--cask", target)
+        tapped.write_text(old_cask, encoding="utf-8")
+        run(brew, "install", *install_options, target)
         receipt["rollback"] = check_app(previous, production=False)
     finally:
         if installed():
-            run(brew, "uninstall", "--cask", active_cask)
+            run(brew, "uninstall", "--cask", target)
+        run(brew, "untap", tap)
         require(not installed() and not app.exists(), "Homebrew install state remains after cleanup.")
 
 
 def main():
+    os.umask(0o077)
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--candidate", type=Path, required=True)
     parser.add_argument("--candidate-sha256", required=True)

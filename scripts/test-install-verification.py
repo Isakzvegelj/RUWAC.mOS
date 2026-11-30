@@ -7,6 +7,8 @@ from pathlib import Path
 import plistlib
 import stat
 import subprocess
+from unittest.mock import patch
+import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -47,6 +49,42 @@ class InstallVerificationTests(unittest.TestCase):
                 entry.external_attr = mode << 16
                 archive.writestr(entry, data)
         return path, hashlib.sha256(path.read_bytes()).hexdigest()
+
+    def test_release_ref_binds_the_approved_fedora_base_project_version_and_build(self):
+        project = self.root / "project"
+        project.mkdir()
+        remote = self.root / "fixture.git"
+        tag = "v1.2.3m2"
+
+        def git(*args):
+            return subprocess.check_output(["git", "-c", "user.name=Fixture", "-c", "user.email=fixture@localhost",
+                                            "-c", "commit.gpgSign=false", "-c", "tag.gpgSign=false",
+                                            "-C", str(project), *args], text=True).strip()
+
+        git("init", "--quiet")
+        settings = ('    MARKETING_VERSION: "1.2.32"\n    RUWAC_PORT_REVISION: "2"\n'
+                    '    CURRENT_PROJECT_VERSION: "42"\n    PRODUCT_BUNDLE_IDENTIFIER: com.pzb.ruwac.mac\n')
+        (project / "project.yml").write_text(settings)
+        (project / "engineering").mkdir()
+        (project / "engineering/upstream.json").write_text('{"product_version":"1.2.3"}')
+        git("add", "project.yml", "engineering/upstream.json")
+        git("commit", "-qm", "Generated allocation")
+        sha = git("rev-parse", "HEAD")
+        git("tag", "-a", tag, "-m", "Generated tag")
+        git("init", "--bare", "--quiet", str(remote))
+        with patch.object(install, "DISTRIBUTION", project / "Distribution"), patch.object(
+            install, "GITHUB", str(remote.with_suffix(""))
+        ):
+            def check(build):
+                return install.verify_release_ref("1.2.3m2", sha, "1.2.32", build)
+            self.assertEqual(check(42), {"tag": tag, "commit": sha, "public": False})
+            git("push", "--quiet", str(remote), "refs/tags/" + tag)
+            self.assertTrue(check(42)["public"])
+            with self.assertRaisesRegex(ValueError, "CURRENT_PROJECT_VERSION"):
+                check(41)
+            git("commit", "--allow-empty", "-qm", "Other source")
+            with self.assertRaisesRegex(ValueError, "already points"):
+                install.verify_release_ref("1.2.3m2", git("rev-parse", "HEAD"), "1.2.32", 42)
 
     def test_checks_checksum_and_executable_mode(self):
         path, checksum = self.archive(self.entries)
