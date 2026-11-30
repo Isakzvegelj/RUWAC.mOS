@@ -17,6 +17,8 @@ import sys
 import tempfile
 import time
 
+from xctest_crash import find_reports
+
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -35,6 +37,41 @@ def hash_file(path):
 def test_results(result_bundle):
     command = ["xcrun", "xcresulttool", "get", "test-results", "summary", "--path", str(result_bundle)]
     return json.loads(subprocess.check_output(command, text=True, timeout=30))
+
+
+def print_xctest_crashes(results, output, started):
+    app = output / "debug/Build/Products/Debug/RUWAC.app"
+    executable = app / "Contents/MacOS/RUWAC"
+    binaries = [executable, app / "Contents/MacOS/RUWAC.debug.dylib",
+                app / "Contents/PlugIns/RUWACMacTests.xctest/Contents/MacOS/RUWACMacTests"]
+    image_uuids = {}
+    for binary in binaries:
+        if binary.is_file():
+            symbols = subprocess.run(["xcrun", "dwarfdump", "--uuid", str(binary)],
+                                     capture_output=True, text=True, check=True, timeout=10).stdout
+            image_uuids[binary.name] = {uuid.lower() for uuid in re.findall(r"UUID: ([0-9a-f-]{36})", symbols, re.I)}
+    if not image_uuids.get(executable.name):
+        print("Native crash summary unavailable: missing test executable.", flush=True)
+        return
+
+    crash_root = Path.home() / "Library" / "Logs" / "DiagnosticReports"
+    reports = [*crash_root.glob("RUWAC-*.ips"), *(crash_root / "Retired").glob("RUWAC-*.ips")]
+    if results.is_dir():
+        diagnostics = output / "xcresult-diagnostics"
+        try:
+            subprocess.run(["xcrun", "xcresulttool", "export", "diagnostics", "--path", str(results),
+                            "--output-path", str(diagnostics)],
+                           capture_output=True, check=True, timeout=30)
+        except (OSError, subprocess.SubprocessError):
+            pass
+        reports.extend(diagnostics.rglob("*.ips"))
+
+    matched = find_reports(reports, executable, image_uuids, started)
+    if not matched:
+        print("Native crash summary unavailable: no fresh report matched the test binary.", flush=True)
+        return
+    for record in matched:
+        print("Native crash stack: " + json.dumps(record), flush=True)
 
 
 def verify(args):
@@ -93,6 +130,7 @@ def verify(args):
 
     python("inventory", "scripts/public-files.py", "--check")
     python("privacy-tests", "scripts/test-privacy-check.py")
+    python("xctest-crash-privacy", "scripts/test-xctest-crash.py")
     # Use the initialized verifier interpreter for time-sensitive PTY children.
     run("fixture-python", [sys.executable, "-B", "-c", "import os, signal; assert callable(os.fork)"])
 
@@ -182,19 +220,25 @@ def verify(args):
                 if not args.fedora_gnome_rdp.is_file():
                     raise ValueError("The private Fedora GNOME RDP fixture descriptor is missing.")
                 test_env["TEST_RUNNER_RUWAC_FEDORA_GNOME_RDP_FIXTURE"] = str(args.fedora_gnome_rdp)
+            test_started = time.time()
             try:
                 native_log = run("app-tests", xcode + [
                     "test", "-destination", f"platform=macOS,arch={arch}", "-derivedDataPath", str(output / "debug"),
                     "-resultBundlePath", str(results), f"ARCHS={arch}", "ONLY_ACTIVE_ARCH=YES",
                     "PRODUCT_BUNDLE_IDENTIFIER=com.pzb.ruwac.mac.verify",
                 ], environment=test_env, timeout=1800)
-            except RuntimeError:
-                if args.show_failures and results.is_dir():
+            except (RuntimeError, subprocess.TimeoutExpired):
+                if args.show_failures:
+                    if results.is_dir():
+                        try:
+                            for failure in test_results(results).get("testFailures", []):
+                                print("XCTest issue: " + json.dumps(failure), flush=True)
+                        except (OSError, ValueError, subprocess.SubprocessError):
+                            print("XCTest summary unavailable.", flush=True)
                     try:
-                        for failure in test_results(results).get("testFailures", []):
-                            print("XCTest issue: " + json.dumps(failure), flush=True)
-                    except (OSError, ValueError, subprocess.SubprocessError) as error:
-                        print(f"XCTest summary unavailable: {error}", flush=True)
+                        print_xctest_crashes(results, output, test_started)
+                    except (OSError, ValueError, subprocess.SubprocessError):
+                        print("Native crash summary unavailable.", flush=True)
                 raise
         tested = native_log.read_text(errors="replace")
         required_tests = ["revealsOnlyVerifiedLocalDownloads", "opensSavedLayoutWithTheSameAuthenticatedRDPAndFilesViews",
