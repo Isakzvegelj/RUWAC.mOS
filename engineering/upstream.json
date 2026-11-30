@@ -26,6 +26,7 @@
     "Tests/Fixtures/tui_startup.py": "Port primary acceptance spike C02 to Darwin terminal ioctls and the existing shared protocol fixture. Retain 100 starts, timed byte injection, detach and SIGTERM, and terminal restoration assertions.",
     "Tests/Fixtures/protocol.py": "Observe literal bytes before Enter, track the live PTY through subscription disconnect and reconnect, and run primary C10 on a same-user connection closed without reading the shutdown reply.",
     "Tests/Fixtures/client_focus.py": "Run all ten checks from primary ruwac/tests/integration/client_focus.py using the Mac adapter\u2019s framed client, pinned receiver and private runtime, config and checkpoint paths.",
-    "Tests/Fixtures/styled_history.py": "Port TUI-NESTED-WHEEL-STYLED-HISTORY from ruwac/tests/integration/screen_copy.py using the Mac framed client and private Darwin-compatible Unix sockets. Retain the offscreen fixture, wheel events, truecolor, indexed background, bold and unstyled-neighbor assertions."
+    "Tests/Fixtures/styled_history.py": "Port TUI-NESTED-WHEEL-STYLED-HISTORY from ruwac/tests/integration/screen_copy.py using the Mac framed client and private Darwin-compatible Unix sockets. Retain the offscreen fixture, wheel events, truecolor, indexed background, bold and unstyled-neighbor assertions.",
+    "Tests/Fixtures/terminal_input.py": "Adapt primary integration/spike.py cases C05, C06 and C11 to stable per-client selections, generated receiver windows and a private cross-platform PTY."
   }
 }

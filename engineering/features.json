@@ -61,8 +61,10 @@
       ],
       "status": "partial",
       "tests": [
-        "Tests/WorkspaceShortcutTests.swift"
-      ]
+        "Tests/WorkspaceShortcutTests.swift",
+        "Tests/Fixtures/terminal_input.py"
+      ],
+      "acceptance": "A generated application toggles mouse reporting. Bracketed paste passes literal prefix bytes to the child without detaching the TUI. The portable fixture also runs against the packaged helper during native verification."
     },
     {
       "id": "C06",
@@ -74,8 +76,10 @@
       "status": "partial",
       "tests": [
         "NativeEngine/tests/macos-session.py",
-        "Tests/Fixtures/protocol.py"
-      ]
+        "Tests/Fixtures/protocol.py",
+        "Tests/Fixtures/terminal_input.py"
+      ],
+      "acceptance": "An abrupt SIGKILL of the TUI preserves the generated receiver PID, pane and byte stream through reattachment. The portable fixture also runs against the packaged helper during native verification."
     },
     {
       "id": "C07",
@@ -135,8 +139,10 @@
       "status": "partial",
       "tests": [
         "NativeEngine/tests/macos-session.py",
-        "Tests/Fixtures/client_focus.py"
-      ]
+        "Tests/Fixtures/client_focus.py",
+        "Tests/Fixtures/terminal_input.py"
+      ],
+      "acceptance": "The real TUI creates and navigates windows, sends a literal prefix to the selected child and detaches without ending it. The portable fixture also runs against the packaged helper during native verification."
     },
     {
       "id": "TUI-NESTED-WHEEL-STYLED-HISTORY",
