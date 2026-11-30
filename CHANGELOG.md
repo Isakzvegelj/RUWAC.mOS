@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+## 0.4.94m1
+
+- Adopt Fedora terminal subscriptions that release disconnected clients when the engine is idle.
+- Reuse terminal render palette entries without repeatedly allocating their text.
+
+- Toggle the searchable Machines sidebar with Option-M. Pin it beside the workspace, resize it, or use Escape to close the overlay.
+- Open saved terminals, Files, Remote Desktop and configured agents from the sidebar.
+
 ## 0.4.92m8
 
 - Open recent or saved SSH hosts from terminal and new-terminal context menus.

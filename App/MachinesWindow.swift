@@ -10,6 +10,7 @@ private enum WorkspaceTabPreference {
 private struct UpdatedEngineAction: FocusedValueKey { typealias Value = () -> Void }
 private struct AgentsMenuAction: FocusedValueKey { typealias Value = () -> Void }
 private struct MachineLibraryAction: FocusedValueKey { typealias Value = () -> Void }
+private struct ManageMachineLibraryAction: FocusedValueKey { typealias Value = () -> Void }
 private struct SelectWorkspaceAction: FocusedValueKey { typealias Value = (Int) -> Void }
 private struct SaveWorkspaceAction: FocusedValueKey { typealias Value = () -> Void }
 private struct RestoreWorkspaceAction: FocusedValueKey { typealias Value = () -> Void }
@@ -28,6 +29,11 @@ extension FocusedValues {
     fileprivate var openMachineLibrary: (() -> Void)? {
         get { self[MachineLibraryAction.self] }
         set { self[MachineLibraryAction.self] = newValue }
+    }
+
+    fileprivate var manageMachineLibrary: (() -> Void)? {
+        get { self[ManageMachineLibraryAction.self] }
+        set { self[ManageMachineLibraryAction.self] = newValue }
     }
 
     fileprivate var saveWorkspace: (() -> Void)? {
@@ -51,6 +57,7 @@ struct WorkspaceCommands: Commands {
     @AppStorage(WorkspaceTabPreference.twoRows) private var twoTabRows = false
     @FocusedValue(\.openUpdatedEngine) private var openUpdatedEngine
     @FocusedValue(\.openMachineLibrary) private var openMachines
+    @FocusedValue(\.manageMachineLibrary) private var manageMachines
     @FocusedValue(\.openWorkspaceAgents) private var openAgents
     @FocusedValue(\.selectWorkspace) private var select
     @FocusedValue(\.saveWorkspace) private var saveWorkspace
@@ -58,8 +65,10 @@ struct WorkspaceCommands: Commands {
 
     var body: some Commands {
         CommandMenu("Machines") {
-            Button("Show Machines") { openMachines?() }
+            Button("Toggle Machines Sidebar") { openMachines?() }
                 .disabled(openMachines == nil)
+            Button("Manage Machines…") { manageMachines?() }
+                .disabled(manageMachines == nil)
             Button("Show Agents") { openAgents?() }
                 .disabled(openAgents == nil)
         }
@@ -106,7 +115,11 @@ struct MachinesWindow: View {
     private let checkpoint: Binding<Data?>?
     @State private var workspace: WorkspaceInventory
     private let windows: WorkspaceWindows
+    @AppStorage("mac-machines-sidebar-pinned-v1") private var machinesPinned = false
+    @AppStorage("mac-machines-sidebar-width-v1") private var machinesWidth = MachineSidebarPresentation.defaultWidth
+    @State private var machinesSidebar = MachineSidebarPresentation()
     @State private var showMachines = false
+    @State private var machineToEdit: Machine.ID?
     @State private var showAgents = false
     private enum AfterAgents { case machines, quickAdd }
     @State private var afterAgents: AfterAgents?
@@ -129,7 +142,7 @@ struct MachinesWindow: View {
     init(workspace: WorkspaceInventory, windows: WorkspaceWindows, checkpoint: Binding<Data?>? = nil,
          showMachinesInitially: Bool = false) {
         _workspace = State(initialValue: workspace)
-        _showMachines = State(initialValue: showMachinesInitially)
+        _machinesSidebar = State(initialValue: MachineSidebarPresentation(showInitially: showMachinesInitially))
         self.windows = windows
         self.checkpoint = checkpoint
     }
@@ -167,27 +180,38 @@ struct MachinesWindow: View {
         VStack(spacing: 0) {
             tabBar
             Divider()
-            if tabs.isEmpty {
-                ContentUnavailableView {
-                    Label("RUWAC", systemImage: "terminal")
-                } actions: {
-                    Button("Machines…") { showMachines = true }.keyboardShortcut(.defaultAction)
-                    Button("Sample Workspace") { append(.example) }
+            MachineSidebarLayout(visible: machinesVisible, pinned: machinesPinned, preferredWidth: $machinesWidth) {
+                if tabs.isEmpty {
+                    ContentUnavailableView {
+                        Label("RUWAC", systemImage: "terminal")
+                    } actions: {
+                        Button("Machines", action: toggleMachines)
+                            .keyboardShortcut(machinesVisible ? nil : .defaultAction)
+                        Button("Sample Workspace") { append(.example) }
+                    }
+                } else {
+                    workspaceContent
                 }
-            } else {
-                workspaceContent
+            } sidebar: {
+                MachineSidebar(machines: machines, pinned: machinesPinned, setPinned: {
+                    machinesSidebar.show()
+                    machinesPinned.toggle()
+                }, close: toggleMachines, manage: manageMachines, edit: { presentMachineLibrary(editing: $0.id) },
+                   favorite: { MachineLibraryStore(preferences: windows.preferences).toggleFavorite($0.id) },
+                   resolve: resolver.resolve, launch: launch)
             }
         }
         .frame(minWidth: 660, minHeight: 410)
         .background {
-            WorkspaceShortcutMonitor(openMachines: { showMachines = true }, openAgents: { showAgents = true },
-                                     selectTab: selectTab,
+            WorkspaceShortcutMonitor(openMachines: toggleMachines, dismissMachines: dismissMachinesOverlay,
+                                     openAgents: { showAgents = true }, selectTab: selectTab,
                                      tabCount: rootLayouts.count, mapsKeys: $mapsKeys, showHints: $showTabHints)
                 .frame(width: 0, height: 0)
             WorkspaceWindowRegistration(workspace: workspace, windows: windows).frame(width: 0, height: 0)
         }
         .focusedSceneValue(\.openUpdatedEngine, updatedEngineAction)
-        .focusedSceneValue(\.openMachineLibrary) { showMachines = true }
+        .focusedSceneValue(\.openMachineLibrary, toggleMachines)
+        .focusedSceneValue(\.manageMachineLibrary, manageMachines)
         .focusedSceneValue(\.openWorkspaceAgents) { showAgents = true }
         .focusedSceneValue(\.selectWorkspace, selectTab)
         .focusedSceneValue(\.saveWorkspace) { workspaceName = ""; saveWorkspace = true }
@@ -213,10 +237,14 @@ struct MachinesWindow: View {
             }
         }
         .onChange(of: tabs.map(\.saved)) { _, _ in saveCheckpoint() }
-        .onChange(of: selectedTab) { _, _ in saveCheckpoint() }
+        .onChange(of: selectedTab) { previous, _ in
+            if previous != nil { dismissMachinesOverlay() }
+            saveCheckpoint()
+        }
         .onChange(of: splitLayouts) { _, _ in saveCheckpoint() }
         .sheet(isPresented: $showMachines) {
-            MachineLibrary(machines: machines, resolver: resolver, openMachineIDs: { openMachineIDs }, launch: launch)
+            MachineLibrary(machines: machines, resolver: resolver, openMachineIDs: { openMachineIDs },
+                           launch: launch, initiallyEditing: machineToEdit)
         }
         .sheet(isPresented: $showAgents, onDismiss: continueAfterAgents) {
             WorkspaceAgents(machines: resolver.effectiveMachines, history: AgentSessionHistory(preferences: windows.preferences),
@@ -265,6 +293,23 @@ struct MachinesWindow: View {
         } message: { Text(issue ?? "") }
     }
 
+    private var machinesVisible: Bool { machinesSidebar.isVisible(pinned: machinesPinned) }
+
+    private func toggleMachines() { machinesSidebar.toggle(pinned: machinesPinned) }
+
+    @discardableResult
+    private func dismissMachinesOverlay() -> Bool {
+        machinesSidebar.dismissOverlay(pinned: machinesPinned)
+    }
+
+    private func manageMachines() { presentMachineLibrary() }
+
+    private func presentMachineLibrary(editing machine: Machine.ID? = nil) {
+        dismissMachinesOverlay()
+        machineToEdit = machine
+        showMachines = true
+    }
+
     private var updatedEngineAction: (() -> Void)? {
         guard !windows.scopedLaunch, !windows.openingUpdatedEngine else { return nil }
         return {
@@ -277,8 +322,9 @@ struct MachinesWindow: View {
 
     private var tabBar: some View {
         HStack(spacing: 6) {
-            Button("Machines", systemImage: "server.rack") { showMachines = true }
-                .help("Show Machines (Option-M)")
+            Button("Machines", systemImage: "server.rack", action: toggleMachines)
+                .accessibilityValue(machinesVisible ? "Shown" : "Hidden")
+                .help("Toggle Machines (Option-M)")
             Button("Agents", systemImage: "sparkle") { showAgents = true }
                 .labelStyle(.iconOnly)
                 .help("Show Agents (Option-A)")
@@ -506,7 +552,7 @@ struct MachinesWindow: View {
     private func continueAfterAgents() {
         defer { afterAgents = nil }
         switch afterAgents {
-        case .machines: showMachines = true
+        case .machines: manageMachines()
         case .quickAdd: quickSSHMode = .agent
         case nil: break
         }
@@ -560,6 +606,7 @@ struct MachinesWindow: View {
     }
 
     private func launch(_ action: MachineLibrary.Action, machine raw: Machine) {
+        dismissMachinesOverlay()
         let machine = resolver.resolve(raw)
         do {
             switch action {
@@ -727,15 +774,10 @@ struct MachineLibrary: View {
         }
     }
 
-    private enum Filter: String, CaseIterable, Identifiable {
-        case all = "All", favorites = "Favorites", recent = "Recent"
-        var id: Self { self }
-    }
-
     @Environment(\.dismiss) private var dismiss
     @FocusState private var searchFocused: Bool
     @State private var query = ""
-    @State private var filter = Filter.all
+    @State private var filter = MachineListFilter.all
     @State private var selected: Machine.ID?
     @State private var editing: Machine?
     @State private var removing: Machine?
@@ -754,23 +796,14 @@ struct MachineLibrary: View {
     let resolver: MachineGroupResolver
     let openMachineIDs: () -> Set<Machine.ID>
     let launch: (Action, Machine) -> Void
+    var initiallyEditing: Machine.ID?
 
     private let store = MachineLibraryStore()
     private var history: MachineLibraryStore.History? {
         try? JSONDecoder().decode(MachineLibraryStore.History.self, from: historyData)
     }
 
-    private var matches: [Machine] {
-        machines.filter { machine in
-            machine.matches(query) && (filter != .favorites || machine.profile.favorite) &&
-                (filter != .recent || machine.profile.lastUsed != nil)
-        }.sorted {
-            if filter == .recent, $0.profile.lastUsed != $1.profile.lastUsed {
-                return ($0.profile.lastUsed ?? .distantPast) > ($1.profile.lastUsed ?? .distantPast)
-            }
-            return $0.name.localizedStandardCompare($1.name) == .orderedAscending
-        }
-    }
+    private var matches: [Machine] { filter.matching(machines, query: query) }
 
     private var selectedMachine: Machine? { matches.first { $0.id == selected } ?? matches.first }
     private var groups: [String] {
@@ -802,7 +835,7 @@ struct MachineLibrary: View {
                             if let machine = selectedMachine { openDefault(machine) }
                         }
                     Picker("Show", selection: $filter) {
-                        ForEach(Filter.allCases) { Text($0.rawValue).tag($0) }
+                        ForEach(MachineListFilter.allCases) { Text($0.rawValue).tag($0) }
                     }
                     .pickerStyle(.segmented)
                     .labelsHidden()
@@ -829,7 +862,14 @@ struct MachineLibrary: View {
             .padding(12)
         }
         .frame(width: 740, height: 550)
-        .onAppear { searchFocused = true }
+        .onAppear {
+            if let initiallyEditing, let machine = machines.first(where: { $0.id == initiallyEditing }) {
+                selected = machine.id
+                editing = machine
+            } else {
+                searchFocused = true
+            }
+        }
         .sheet(isPresented: $showGroups) {
             MachineGroupsView(groups: resolver.groups, machines: machines, openMachineIDs: openMachineIDs, store: store)
         }
@@ -1078,12 +1118,7 @@ struct MachineLibrary: View {
     }
 
     private func favorite(_ machine: Machine) {
-        store.edit { rows in
-            guard let index = rows.firstIndex(where: { $0.id == machine.id }) else { return }
-            var details = rows[index].profile
-            details.favorite.toggle()
-            rows[index].details = details
-        }
+        store.toggleFavorite(machine.id)
     }
 
     private func groupExpansion(_ group: String) -> Binding<Bool> {

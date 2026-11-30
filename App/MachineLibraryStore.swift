@@ -275,6 +275,15 @@ struct MachineLibraryStore {
         guard saved else { throw DesktopError.failed("The Machines library is unavailable.") }
     }
 
+    func toggleFavorite(_ id: Machine.ID) {
+        edit { rows in
+            guard let index = rows.firstIndex(where: { $0.id == id }) else { return }
+            var profile = rows[index].profile
+            profile.favorite.toggle()
+            rows[index].details = profile
+        }
+    }
+
     func markUsed(_ id: Machine.ID, at time: Date = .now, usedSSH: Bool = false) {
         guard var rows = load(), let index = rows.firstIndex(where: { $0.id == id }) else { return }
         var profile = rows[index].profile

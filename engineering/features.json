@@ -1,5 +1,5 @@
 {
-  "revision": "mac-acceptance-1",
+  "revision": "mac-acceptance-2",
   "features": [
     {
       "id": "C01",
@@ -213,7 +213,7 @@
     },
     {
       "id": "MAC-RETINA",
-      "capability": "Terminal coordinates on native backing scale; physical 1\u00d7 and 2\u00d7 displays",
+      "capability": "Terminal coordinates on native backing scale; physical 1× and 2× displays",
       "platforms": [
         "macOS"
       ],
@@ -271,6 +271,18 @@
       ],
       "status": "authorization-and-host-dependent",
       "tests": []
+    },
+    {
+      "id": "MAC-MACHINES-SIDEBAR",
+      "capability": "Machines overlay, pinned layout and live workspace continuity",
+      "platforms": [
+        "macOS"
+      ],
+      "status": "fixture-verified",
+      "tests": [
+        "Tests/MachineSidebarTests.swift",
+        "Tests/WorkspaceShortcutTests.swift"
+      ]
     }
   ]
 }

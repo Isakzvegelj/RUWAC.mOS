@@ -3,6 +3,7 @@ import SwiftUI
 
 struct WorkspaceShortcutMonitor: NSViewRepresentable {
     let openMachines: () -> Void
+    let dismissMachines: () -> Bool
     let openAgents: () -> Void
     let selectTab: (Int) -> Void
     let tabCount: Int
@@ -15,6 +16,7 @@ struct WorkspaceShortcutMonitor: NSViewRepresentable {
 
     func updateNSView(_ view: WorkspaceShortcutView, context: Context) {
         view.openMachines = openMachines
+        view.dismissMachines = dismissMachines
         view.openAgents = openAgents
         view.selectTab = selectTab
         view.tabCount = tabCount
@@ -43,6 +45,7 @@ final class WorkspaceShortcutView: NSView {
     ]
 
     var openMachines: (() -> Void)?
+    var dismissMachines: (() -> Bool)?
     var openAgents: (() -> Void)?
     var selectTab: ((Int) -> Void)?
     var modeChanged: ((Bool) -> Void)?
@@ -155,6 +158,10 @@ final class WorkspaceShortcutView: NSView {
         case .keyDown:
             heldKeys.insert(event.keyCode)
             if capturedKeys.contains(event.keyCode) { return nil }
+            if modifiers.isEmpty, event.keyCode == 53, dismissMachines?() == true {
+                capturedKeys.insert(event.keyCode)
+                return nil
+            }
             if hostOption {
                 let letter = event.charactersIgnoringModifiers?.lowercased()
                 let action: (() -> Void)?

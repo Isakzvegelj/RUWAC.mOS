@@ -1049,28 +1049,30 @@ impl Terminal {
     fn grid_encoded(&self, g: &Grid<Cell>, alternate: bool, compact: bool) -> Value {
         let mut palette = Vec::new();
         let mut keys = std::collections::HashMap::new();
-        let mut rows = Vec::new();
+        let mut rows = Vec::with_capacity(self.rows as usize);
         for r in 0..self.rows as usize {
-            let mut cells = Vec::new();
+            let mut cells = Vec::with_capacity(self.cols as usize);
             for c in 0..self.cols as usize {
                 let cell = &g[Point::new(Line(r as i32), Column(c))];
+                let combining = cell.zerowidth().unwrap_or_default();
+                // A palette hit can borrow the terminal cell. Build owned UTF-8
+                // only for plain output or the first instance of a palette entry.
+                let key = compact.then(|| {
+                    (
+                        cell.c,
+                        combining,
+                        packed_color(cell.fg),
+                        packed_color(cell.bg),
+                        cell.flags.bits(),
+                        cell.underline_color().map(packed_color),
+                    )
+                });
+                if let Some(index) = key.as_ref().and_then(|key| keys.get(key)) {
+                    cells.push(Value::from(*index));
+                    continue;
+                }
                 let mut s = cell.c.to_string();
-                if let Some(z) = cell.zerowidth() {
-                    s.extend(z.iter())
-                }
-                let key = (
-                    s.clone(),
-                    packed_color(cell.fg),
-                    packed_color(cell.bg),
-                    cell.flags.bits(),
-                    cell.underline_color().map(packed_color),
-                );
-                if compact {
-                    if let Some(index) = keys.get(&key) {
-                        cells.push(json!(*index));
-                        continue;
-                    }
-                }
+                s.extend(combining);
                 let mut value = json!([
                     s,
                     cell.flags
@@ -1109,18 +1111,18 @@ impl Terminal {
                         "underline":underline,"underline_color":cell.underline_color().map(color)
                     }));
                 }
-                if compact {
+                if let Some(key) = key {
                     let index = palette.len();
                     keys.insert(key, index);
                     palette.push(value);
-                    cells.push(json!(index));
+                    cells.push(Value::from(index));
                 } else {
                     cells.push(value);
                 }
             }
-            rows.push(cells)
+            rows.push(Value::Array(cells))
         }
-        let mut value = json!({"rows":self.rows,"cols":self.cols,"cells":rows,"cursor":{"row":g.cursor.point.line.0,"col":g.cursor.point.column.0,"visible":self.term.mode().contains(TermMode::SHOW_CURSOR)},"mouse":self.mouse(),"mouse_drag":self.term.mode().contains(TermMode::MOUSE_DRAG),"mouse_motion":self.term.mode().contains(TermMode::MOUSE_MOTION),"mouse_sgr":self.term.mode().contains(TermMode::SGR_MOUSE),"alternate_screen":alternate,"application_cursor":self.term.mode().contains(TermMode::APP_CURSOR),"bracketed_paste":self.paste()});
+        let mut value = json!({"rows":self.rows,"cols":self.cols,"cursor":{"row":g.cursor.point.line.0,"col":g.cursor.point.column.0,"visible":self.term.mode().contains(TermMode::SHOW_CURSOR)},"mouse":self.mouse(),"mouse_drag":self.term.mode().contains(TermMode::MOUSE_DRAG),"mouse_motion":self.term.mode().contains(TermMode::MOUSE_MOTION),"mouse_sgr":self.term.mode().contains(TermMode::SGR_MOUSE),"alternate_screen":alternate,"application_cursor":self.term.mode().contains(TermMode::APP_CURSOR),"bracketed_paste":self.paste()});
         value["wrapped"] = json!(
             (0..self.rows as i32)
                 .map(
@@ -1131,15 +1133,17 @@ impl Terminal {
                 .collect::<Vec<_>>()
         );
         if compact {
-            let indices = value.as_object_mut().unwrap().remove("cells").unwrap();
+            let mostly_unique = palette.len() > self.rows as usize * self.cols as usize / 2;
             value["cell_encoding"] = json!("palette-v1");
-            value["cell_palette"] = json!(palette);
-            value["cell_indices"] = indices;
+            value["cell_palette"] = Value::Array(palette);
+            value["cell_indices"] = Value::Array(rows);
             // Dictionaries are counterproductive for mostly unique cells.
             // Preserve the prior plain encoding in that case.
-            if palette.len() > self.rows as usize * self.cols as usize / 2 {
+            if mostly_unique {
                 expand_grid(&mut value);
             }
+        } else {
+            value["cells"] = Value::Array(rows);
         }
         value
     }

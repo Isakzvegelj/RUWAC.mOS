@@ -12,6 +12,7 @@ use std::{
     time::Duration,
 };
 use tokio::{
+    io::AsyncReadExt,
     net::{UnixListener, UnixStream},
     sync::{Notify, Semaphore},
 };
@@ -174,17 +175,23 @@ async fn connection(
                 .await?;
                 continue;
             }
+            let mut rev = h.revision.clone();
+            let revision = *rev.borrow_and_update();
             write(
                 &mut stream,
-                &response(
-                    &r.id,
-                    Ok(json!({"subscribed":true,"revision":*h.revision.borrow()})),
-                ),
+                &response(&r.id, Ok(json!({"subscribed":true,"revision":revision}))),
             )
             .await?;
-            let mut rev = h.revision.clone();
+            let mut peer = [0u8; 1];
             loop {
-                if rev.changed().await.is_err() {
+                // A subscribed connection is dedicated to events. Release its
+                // connection slot as soon as the peer leaves, even if no
+                // terminal produces another revision.
+                let changed = tokio::select! {
+                    result = stream.read(&mut peer) => return result.map(|_| ()),
+                    changed = rev.changed() => changed,
+                };
+                if changed.is_err() {
                     return Ok(());
                 }
                 let n = *rev.borrow_and_update();
@@ -354,4 +361,63 @@ fn checkpoint_path(socket: &Path) -> std::io::Result<std::path::PathBuf> {
         .create(&directory)?;
     // Store::open validates the resulting private, nonsymlink directory.
     Ok(directory.join("terminal-history.json"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tokio::sync::{mpsc, watch};
+
+    #[tokio::test]
+    async fn event_subscription_delivers_new_revisions_and_releases_an_idle_peer() {
+        let (revision_tx, revision) = watch::channel(0);
+        revision_tx.send(1).unwrap();
+        let (tx, _requests) = mpsc::channel(1);
+        let handle = Handle { tx, revision };
+        let (mut peer, stream) = UnixStream::pair().unwrap();
+        let server = tokio::spawn(async move {
+            connection(
+                stream,
+                &handle,
+                "subscriber",
+                Arc::new(Notify::new()),
+                Arc::new(Semaphore::new(2)),
+            )
+            .await
+        });
+        let deadline = Duration::from_secs(2);
+        let request = serde_json::to_value(request("events.subscribe", json!({}))).unwrap();
+        write_async(&mut peer, &request).await.unwrap();
+        let ack = tokio::time::timeout(deadline, read_async(&mut peer))
+            .await
+            .unwrap()
+            .unwrap();
+        let ack: Value = serde_json::from_slice(&ack).unwrap();
+        assert_eq!(ack["id"], request["id"]);
+        assert_eq!(ack["result"], json!({"subscribed":true,"revision":1}));
+        let mut unexpected = [0u8; 1];
+        assert!(
+            tokio::time::timeout(Duration::from_millis(30), peer.read(&mut unexpected))
+                .await
+                .is_err(),
+            "the acknowledged revision was sent again"
+        );
+
+        revision_tx.send(2).unwrap();
+        let event = tokio::time::timeout(deadline, read_async(&mut peer))
+            .await
+            .unwrap()
+            .unwrap();
+        let event: Value = serde_json::from_slice(&event).unwrap();
+        assert_eq!(
+            event,
+            json!({"version":0,"event":"state.changed","revision":2})
+        );
+        drop(peer);
+        tokio::time::timeout(deadline, server)
+            .await
+            .expect("closed subscription held the connection open")
+            .unwrap()
+            .unwrap();
+    }
 }

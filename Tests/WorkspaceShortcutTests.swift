@@ -81,6 +81,29 @@ struct WorkspaceShortcutTests {
         #expect(modes == [true, false])
     }
 
+    @Test func escapeClosesOnlyAnUnpinnedMachinesOverlay() throws {
+        let (window, shortcut) = windowWithShortcuts()
+        defer { shortcut.stop(); window.close() }
+        var sidebar = MachineSidebarPresentation()
+        var pinned = false
+        shortcut.openMachines = { sidebar.toggle(pinned: pinned) }
+        shortcut.dismissMachines = { sidebar.dismissOverlay(pinned: pinned) }
+        let left = NSEvent.ModifierFlags(rawValue: NSEvent.ModifierFlags.option.rawValue | WorkspaceShortcutView.leftOptionMask)
+        #expect(shortcut.handle(try keyboard(.keyDown, 46, left, 1, text: "m")) == nil)
+        #expect(shortcut.handle(try keyboard(.keyUp, 46, left, 1.1, text: "m")) == nil)
+        #expect(sidebar.isVisible(pinned: pinned))
+        #expect(shortcut.handle(try keyboard(.keyDown, 53, [], 1.2)) == nil)
+        #expect(shortcut.handle(try keyboard(.keyUp, 53, [], 1.3)) == nil)
+        #expect(!sidebar.isVisible(pinned: pinned))
+        #expect(shortcut.handle(try keyboard(.keyDown, 53, [], 1.4)) != nil)
+        #expect(shortcut.handle(try keyboard(.keyUp, 53, [], 1.5)) != nil)
+        pinned = true
+        sidebar.show()
+        #expect(shortcut.handle(try keyboard(.keyDown, 53, [], 1.6)) != nil)
+        #expect(shortcut.handle(try keyboard(.keyUp, 53, [], 1.7)) != nil)
+        #expect(sidebar.isVisible(pinned: pinned))
+    }
+
     @Test func mapKeysPassesMetaAndRightOptionTypesLayoutTextIntoARealPTY() async throws {
         let root = URL(filePath: "/private/tmp").appending(path: "rwmap-" + UUID().uuidString.prefix(12))
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false,
