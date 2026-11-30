@@ -1,4 +1,5 @@
 """macOS adapter for selected cases in the primary RUWAC acceptance matrix."""
+from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 from pathlib import Path
@@ -9,6 +10,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+from threading import Barrier
 import time
 import uuid
 
@@ -83,6 +85,36 @@ def eventually(action, timeout=6):
             pass
         time.sleep(0.025)
     raise AssertionError("Fixture did not reach its expected state")
+
+
+def verify_concurrent_writes(endpoint, pane, recorded, expected):
+    def write_together(transactions):
+        ready = Barrier(len(transactions), timeout=5)
+
+        def send(transaction):
+            key, text = transaction
+            with Client(endpoint) as peer:
+                ready.wait()
+                result = peer.call("pane.sendText", {"pane": pane, "text": text}, key=key)
+                assert result["queued_bytes"] == len(text.encode())
+
+        with ThreadPoolExecutor(max_workers=len(transactions)) as pool:
+            list(pool.map(send, transactions))
+
+    replay = (uuid.uuid4().hex, "replay")
+    write_together([replay, replay])
+    expected += b"replay"
+    eventually(lambda: recorded.read_bytes() == expected)
+
+    # Both orders are valid. Each independently keyed write must arrive whole and once.
+    left, right = "left" * 16, "RIGHT" * 16
+    write_together([(uuid.uuid4().hex, left), (uuid.uuid4().hex, right)])
+    possible = (expected + (left + right).encode(), expected + (right + left).encode())
+    eventually(lambda: recorded.read_bytes() in possible)
+    observed = recorded.read_bytes()
+    assert observed in possible
+    print("C04 concurrent retries write once and independent writes arrive as complete messages")
+    return observed
 
 
 def verify_subscription(endpoint, request, session, pane, recorded, expected):
@@ -198,7 +230,8 @@ def verify(binary):
             assert recorded.read_bytes() == expected + b"once"
             print("C04 same-key replay writes once; C08 wait observes capture and reports timeout")
 
-            expected = verify_subscription(endpoint, request, created["session"], pane, recorded, expected + b"once")
+            expected = verify_concurrent_writes(endpoint, pane, recorded, expected + b"once")
+            expected = verify_subscription(endpoint, request, created["session"], pane, recorded, expected)
             tui_startup.verify(cli, env, request, created, recorded, expected, eventually)
 
             with socket.socket(socket.AF_UNIX) as stream:
