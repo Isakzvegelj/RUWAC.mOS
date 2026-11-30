@@ -5,6 +5,19 @@ import Testing
 
 @MainActor
 struct EndedTerminalTests {
+    @Test func hostedRecoveryActionReachesItsEndedTab() async throws {
+        let inventory = WorkspaceInventory(detached: true)
+        defer { inventory.closeConnections() }
+        let tab = WorkspaceTab(title: "Ended", icon: "terminal", content: .terminal(TerminalRecipe.localShell),
+                               restoredLaunch: { throw DesktopError.failed("Generated recovery request") })
+        inventory.adopt(tab)
+        tab.state.terminalEnded = true
+        tab.hostingView.rootView.recovery(.recreate)
+        try await waitUntil { tab.state.recoveryIssue == "Generated recovery request" }
+        #expect(!tab.state.recoveringTerminal && tab.state.terminalEnded)
+        #expect(inventory.tabs.map(\.id) == [tab.id])
+    }
+
     @Test func preservesCompletedOutputAndRecoversOnlyTheChosenTerminal() async throws {
         let (root, engine, daemon) = try startDaemon()
         defer { try? FileManager.default.removeItem(at: root) }
