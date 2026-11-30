@@ -1545,6 +1545,24 @@ mod tests {
     }
 
     #[test]
+    fn local_no_replace_preserves_an_existing_empty_directory() {
+        let root = tempfile::tempdir().unwrap();
+        let staged = root.path().join("staged");
+        let destination = root.path().join("destination");
+        fs::create_dir(&staged).unwrap();
+        fs::write(staged.join("file"), b"new contents").unwrap();
+        fs::create_dir(&destination).unwrap();
+
+        assert!(rename_local(&staged, &destination).is_err());
+        assert_eq!(fs::read(staged.join("file")).unwrap(), b"new contents");
+        assert_eq!(fs::read_dir(&destination).unwrap().count(), 0);
+
+        fs::remove_dir(&destination).unwrap();
+        rename_local(&staged, &destination).unwrap();
+        assert_eq!(fs::read(destination.join("file")).unwrap(), b"new contents");
+    }
+
+    #[test]
     #[ignore = "requires the generated OpenSSH fixture and abrupt process exit"]
     fn loopback_interrupts_after_moving_backup() {
         let profile: Profile = serde_json::from_str(&std::env::var("RUWAC_FIXTURE_SSH_PROFILE").unwrap()).unwrap();
