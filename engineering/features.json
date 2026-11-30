@@ -46,11 +46,12 @@
         "primary",
         "macOS"
       ],
-      "status": "partial",
+      "status": "fixture-verified",
       "tests": [
         "Tests/Fixtures/protocol.py",
         "Tests/Fixtures/client_focus.py"
-      ]
+      ],
+      "acceptance": "Five concurrent clients deliver each whole chunk once in any order. Identical retries write once and changed parameters with the same key are refused."
     },
     {
       "id": "C05",
@@ -61,8 +62,10 @@
       ],
       "status": "partial",
       "tests": [
-        "Tests/WorkspaceShortcutTests.swift"
-      ]
+        "Tests/WorkspaceShortcutTests.swift",
+        "Tests/Fixtures/terminal_input.py"
+      ],
+      "acceptance": "A generated application toggles mouse reporting. Bracketed paste passes literal prefix bytes to the child without detaching the TUI. The portable fixture also runs against the packaged helper during native verification."
     },
     {
       "id": "C06",
@@ -73,8 +76,11 @@
       ],
       "status": "partial",
       "tests": [
-        "NativeEngine/tests/macos-session.py"
-      ]
+        "NativeEngine/tests/macos-session.py",
+        "Tests/Fixtures/protocol.py",
+        "Tests/Fixtures/terminal_input.py"
+      ],
+      "acceptance": "An abrupt SIGKILL of the TUI preserves the generated receiver PID, pane and byte stream through reattachment. The portable fixture also runs against the packaged helper during native verification."
     },
     {
       "id": "C07",
@@ -95,10 +101,11 @@
         "primary",
         "macOS"
       ],
-      "status": "partial",
+      "status": "fixture-verified",
       "tests": [
         "Tests/Fixtures/protocol.py"
-      ]
+      ],
+      "acceptance": "An active subscriber receives a later state.changed revision. A separate waiting connection matches newly delivered PTY output and an absent marker times out."
     },
     {
       "id": "C09",
@@ -109,7 +116,8 @@
       ],
       "status": "fixture-verified",
       "tests": [
-        "Tests/DraftImageTests.swift"
+        "Tests/DraftImageTests.swift",
+        "Tests/Fixtures/image_stage.py"
       ]
     },
     {
@@ -134,8 +142,10 @@
       "status": "partial",
       "tests": [
         "NativeEngine/tests/macos-session.py",
-        "Tests/Fixtures/client_focus.py"
-      ]
+        "Tests/Fixtures/client_focus.py",
+        "Tests/Fixtures/terminal_input.py"
+      ],
+      "acceptance": "The real TUI creates and navigates windows, sends a literal prefix to the selected child and detaches without ending it. The portable fixture also runs against the packaged helper during native verification."
     },
     {
       "id": "TUI-NESTED-WHEEL-STYLED-HISTORY",
@@ -167,6 +177,7 @@
     {
       "id": "MAC-FEDORA-COPR",
       "capability": "Opt-in Fedora COPR installation and upgrade through a pinned SSH route",
+      "acceptance": "Generated DNF5 transactions use the shared zvegelj/apps COPR, retain installed desktop scope and restrict dependencies to enabled Fedora repositories. Migration covers the earlier dedicated COPR and refused elevation. On Fedora 44 x86_64, DNF5 migrated 0.4.95-1.fc44 to the shared 0.4.96-1.fc44 RPM and the original daemon continued to answer health requests. Fedora 44 aarch64 had no published COPR chroot for this run.",
       "platforms": [
         "macOS",
         "Fedora source"
@@ -211,8 +222,10 @@
       "status": "fixture-verified",
       "tests": [
         "NativeRDP/tests/loopback.py",
-        "Tests/WorkspaceInventoryTests.swift"
-      ]
+        "Tests/WorkspaceInventoryTests.swift",
+        "scripts/check-rdp-vendor.py"
+      ],
+      "acceptance": "The advisory job checks the published crate digests, shipped source and patch hashes for the RSA and DNS-SD dependency adaptations. The authenticated loopback fixture exercises the resulting RDP worker."
     },
     {
       "id": "MAC-WINDOWS",
@@ -222,6 +235,8 @@
       ],
       "status": "fixture-verified",
       "tests": [
+        "scripts/build-compatibility-engines.py",
+        "scripts/test-compatibility-engines.py",
         "Tests/WorkspaceInventoryTests.swift",
         "Tests/WorkspaceAPITests.swift"
       ]
@@ -246,7 +261,8 @@
       "status": "provider-install-simulation",
       "tests": [
         "Tests/AgentsAndAppearanceTests.swift",
-        "Tests/provider-launch-fixture.py"
+        "Tests/provider-launch-fixture.py",
+        "Tests/Fixtures/provider_pty.py"
       ]
     },
     {
@@ -284,9 +300,10 @@
       "tests": [
         "Tests/TerminalLinksTests.swift",
         "Tests/FileTransferPickerTests.swift",
+        "Tests/FileTransferPickerOwnershipTests.swift",
         "NativeFiles/tests/loopback.py"
       ],
-      "acceptance": "Native file Open and Save sheets remain tied to the owning workspace. If AppKit cannot create an Open panel, report the failure and preserve the workspace."
+      "acceptance": "Native file Open and Save sheets remain tied to the owning workspace. A missing owner or occupied sheet queue prevents presentation. If AppKit cannot create an Open panel, report the failure and preserve the workspace."
     },
     {
       "id": "MAC-ACCESSIBILITY",
@@ -317,9 +334,14 @@
         "macOS"
       ],
       "status": "partial",
+      "dependency_checks": ["Package.resolved", ".github/workflows/verification.yml"],
       "tests": [
         "scripts/verify-macos.py",
-        "Distribution/package-app.sh"
+        "scripts/test-native-results.py",
+        "Distribution/package-app.sh",
+        "scripts/test-package-verification.py",
+        "Distribution/verify-install.py",
+        "scripts/test-install-verification.py"
       ]
     },
     {

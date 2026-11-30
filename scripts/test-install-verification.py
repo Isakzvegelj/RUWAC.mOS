@@ -1,0 +1,188 @@
+#!/usr/bin/env python3
+"""Exercise install integrity with generated archives and app trees."""
+import hashlib
+import importlib.util
+import json
+from pathlib import Path
+import plistlib
+import stat
+import subprocess
+import tempfile
+import unittest
+from unittest.mock import patch
+from zipfile import ZipFile, ZipInfo
+
+
+spec = importlib.util.spec_from_file_location(
+    "verify_install", Path(__file__).resolve().parents[1] / "Distribution" / "verify-install.py",
+)
+install = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(install)
+
+
+class InstallVerificationTests(unittest.TestCase):
+    regular = stat.S_IFREG | 0o644
+    version = "1.2.3"
+    executables = (install.MAIN, *install.HELPERS)
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+        plist = plistlib.dumps({
+            "CFBundleIdentifier": install.IDENTIFIER,
+            "CFBundleExecutable": "RUWAC",
+            "CFBundleShortVersionString": self.version,
+            "CFBundleVersion": "2",
+        })
+        self.entries = [(install.PLIST, plist, self.regular)]
+        self.entries.extend((name, name.encode(), stat.S_IFREG | 0o755) for name in self.executables)
+
+    def archive(self, entries):
+        path = self.root / f"RUWAC-macOS-{self.version}.zip"
+        with ZipFile(path, "w") as archive:
+            for name, data, mode in entries:
+                entry = ZipInfo(f"{install.BUNDLE}/{name}")
+                entry.create_system = 3
+                entry.external_attr = mode << 16
+                archive.writestr(entry, data)
+        return path, hashlib.sha256(path.read_bytes()).hexdigest()
+
+    def test_annotated_local_tag_matches_its_published_commit(self):
+        project = self.root / "project"
+        project.mkdir()
+        remote = self.root / "fixture.git"
+        tag = "v1.2.3m2"
+
+        def git(*args):
+            return subprocess.check_output(["git", "-c", "user.name=Fixture", "-c", "user.email=fixture@localhost",
+                                            "-c", "commit.gpgSign=false", "-c", "tag.gpgSign=false",
+                                            "-C", str(project), *args], text=True).strip()
+
+        git("init", "--quiet")
+        settings = ('    MARKETING_VERSION: "1.2.32"\n    RUWAC_PORT_REVISION: "2"\n'
+                    '    CURRENT_PROJECT_VERSION: "42"\n    PRODUCT_BUNDLE_IDENTIFIER: com.pzb.ruwac.mac\n')
+        (project / "project.yml").write_text(settings)
+        (project / "engineering").mkdir()
+        (project / "engineering/upstream.json").write_text('{"product_version":"1.2.3"}')
+        git("add", "project.yml", "engineering/upstream.json")
+        git("commit", "-qm", "Generated allocation")
+        sha = git("rev-parse", "HEAD")
+        git("tag", "-a", tag, "-m", "Generated tag")
+        git("init", "--bare", "--quiet", str(remote))
+        with patch.object(install, "DISTRIBUTION", project / "Distribution"), patch.object(
+            install, "GITHUB", str(remote.with_suffix(""))
+        ):
+            def check(build):
+                return install.verify_release_ref("1.2.3m2", sha, "1.2.32", build)
+            self.assertEqual(check(42), {"tag": tag, "commit": sha, "public": False})
+            git("push", "--quiet", str(remote), "refs/tags/" + tag)
+            self.assertTrue(check(42)["public"])
+
+    def test_checks_checksum_and_executable_mode(self):
+        path, checksum = self.archive(self.entries)
+        receipt = install.inspect_archive(path, checksum, self.version, self.executables)
+        self.assertEqual(receipt["build"], 2)
+        self.assertEqual(receipt["archive_sha256"], checksum)
+        with self.assertRaisesRegex(ValueError, "checksum mismatch"):
+            install.inspect_archive(path, "0" * 64, self.version, self.executables)
+        name, data, _ = self.entries[-1]
+        path, checksum = self.archive([*self.entries[:-1], (name, data, self.regular)])
+        with self.assertRaisesRegex(ValueError, "appropriate mode"):
+            install.inspect_archive(path, checksum, self.version, self.executables)
+
+    def test_rejects_ambiguous_or_unsafe_archive_paths(self):
+        regular = self.regular
+        cases = (
+            ("Duplicate or colliding", [("Contents/info.plist", b"", regular)]),
+            ("Unexpected archive entry path", [("../outside", b"", regular)]),
+            ("Unexpected archive symlink", [("Link", b"elsewhere", stat.S_IFLNK | 0o777)]),
+            ("collides with a parent", [("File", b"", regular), ("file/child", b"", regular)]),
+            ("Colliding archive directory", [("Alias/one", b"", regular), ("alias/two", b"", regular)]),
+            ("Colliding archive directory", [("Café/one", b"", regular), ("Cafe\u0301/two", b"", regular)]),
+            ("Colliding archive directory", [("Alias/", b"", stat.S_IFDIR | 0o755),
+                                             ("alias/child", b"", regular)]),
+        )
+        for error, entries in cases:
+            with self.subTest(entries=entries):
+                path, checksum = self.archive([*self.entries, *entries])
+                with self.assertRaisesRegex(ValueError, error):
+                    install.inspect_archive(path, checksum, self.version, self.executables)
+
+    def test_projects_supplied_product_family_versions(self):
+        for port, expected in (("0.4.95m2", "0.4.952"), ("0.4.96", "0.4.960"), ("0.4.96m1", "0.4.961"),
+                               ("1.0.0", "1.0.0"), ("1.0.0m1", "1.0.1")):
+            with self.subTest(port=port):
+                self.assertEqual(install.native_version(port), expected)
+        for port in ("0.4.96m0", "0.4.96m10", "0.4.096", "0.4.96m"):
+            with self.subTest(port=port), self.assertRaises(ValueError):
+                install.native_version(port)
+
+    def test_binds_project_metadata_and_build_to_the_tag(self):
+        repo = self.root / "source"
+        repo.mkdir()
+
+        def git(*args):
+            return subprocess.check_output(["git", "-C", str(repo), *args], text=True).strip()
+
+        git("init", "--quiet")
+        (repo / "engineering").mkdir()
+        (repo / "engineering/upstream.json").write_text(json.dumps({"product_version": "1.2.3"}))
+        (repo / "project.yml").write_text(
+            '  MARKETING_VERSION: "1.2.31"\n  CURRENT_PROJECT_VERSION: "42"\n'
+            '  RUWAC_PORT_REVISION: "1"\n  PRODUCT_BUNDLE_IDENTIFIER: com.pzb.ruwac.mac\n'
+        )
+        git("add", "engineering/upstream.json", "project.yml")
+        git("-c", "user.name=fixture", "-c", "user.email=fixture@example.invalid",
+            "-c", "commit.gpgsign=false", "commit", "--quiet", "-m", "fixture")
+        commit = git("rev-parse", "HEAD")
+        # These synthetic identities exist only inside this temporary repository.
+        git("-c", "tag.gpgSign=false", "tag", "v1.2.3m1")
+        remote = self.root / "fixture.git"
+        git("clone", "--quiet", "--bare", ".", str(remote))
+        with patch.object(install, "DISTRIBUTION", repo / "Distribution"), patch.object(
+            install, "GITHUB", str(remote.with_suffix(""))
+        ):
+            (repo / "Distribution").mkdir()
+            result = install.verify_release_ref("1.2.3m1", commit, "1.2.31", 42)
+            self.assertEqual(result, {"tag": "v1.2.3m1", "commit": commit, "public": True})
+            with self.assertRaisesRegex(ValueError, "CURRENT_PROJECT_VERSION"):
+                install.verify_release_ref("1.2.3m1", commit, "1.2.31", 43)
+            with self.assertRaisesRegex(ValueError, "already points to"):
+                install.verify_release_ref("1.2.3m1", "0" * 40, "1.2.31", 42)
+            with self.assertRaisesRegex(ValueError, "missing"):
+                install.verify_release_ref("1.2.3m2", commit, "1.2.32", 43)
+
+    def test_checks_all_installed_bytes_and_paths(self):
+        asset = "Contents/Resources/sample.txt"
+        entries = [*self.entries, (asset, b"original", self.regular)]
+        path, checksum = self.archive(entries)
+        receipt = install.inspect_archive(path, checksum, self.version, self.executables)
+        app = self.root / install.BUNDLE
+        for name, data, _ in entries:
+            file = app / name
+            file.parent.mkdir(parents=True, exist_ok=True)
+            file.write_bytes(data)
+        expected = receipt["bundle_files"]
+        install.check_installed_files(app, expected)
+
+        file = app / asset
+        file.write_bytes(b"modified")
+        with self.assertRaisesRegex(ValueError, "Installed bytes differ"):
+            install.check_installed_files(app, expected)
+        file.unlink()
+        with self.assertRaisesRegex(ValueError, "Installed bundle file list differs"):
+            install.check_installed_files(app, expected)
+        file.write_bytes(b"original")
+        extra = app / "extra"
+        extra.touch()
+        with self.assertRaisesRegex(ValueError, "Installed bundle file list differs"):
+            install.check_installed_files(app, expected)
+        extra.unlink()
+        extra.symlink_to(file)
+        with self.assertRaisesRegex(ValueError, "Unexpected installed symlink"):
+            install.check_installed_files(app, expected)
+
+
+if __name__ == "__main__":
+    unittest.main()

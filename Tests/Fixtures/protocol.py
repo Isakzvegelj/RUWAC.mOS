@@ -1,13 +1,17 @@
 """macOS adapter for selected cases in the primary RUWAC acceptance matrix."""
+from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 from pathlib import Path
+import select
 import socket
 import stat
+from statistics import median
 import struct
 import subprocess
 import sys
 import tempfile
+from threading import Barrier
 import time
 import uuid
 
@@ -29,10 +33,14 @@ def send_frame(stream, payload):
     stream.sendall(struct.pack(">I", len(data)) + data)
 
 
-def read_reply(stream, identifier):
+def read_frame(stream):
     count = struct.unpack(">I", exact(stream, 4))[0]
     assert 0 < count <= 1_048_576
-    reply = json.loads(exact(stream, count))
+    return json.loads(exact(stream, count))
+
+
+def read_reply(stream, identifier):
+    reply = read_frame(stream)
     assert reply["id"] == identifier and reply["version"] == 0
     assert ("result" in reply) != ("error" in reply)
     return reply
@@ -80,9 +88,100 @@ def eventually(action, timeout=6):
     raise AssertionError("Fixture did not reach its expected state")
 
 
+def verify_concurrent_writes(endpoint, pane, recorded, expected):
+    def write_together(transactions):
+        ready = Barrier(len(transactions), timeout=5)
+
+        def send(transaction):
+            key, text = transaction
+            with Client(endpoint) as peer:
+                ready.wait()
+                result = peer.call("pane.sendText", {"pane": pane, "text": text}, key=key)
+                assert result["queued_bytes"] == len(text.encode())
+
+        with ThreadPoolExecutor(max_workers=len(transactions)) as pool:
+            list(pool.map(send, transactions))
+
+    replay = (uuid.uuid4().hex, "replay")
+    write_together([replay, replay])
+    expected += b"replay"
+    eventually(lambda: recorded.read_bytes() == expected)
+
+    chunks = [letter * 64 for letter in "abcde"]
+    write_together([(uuid.uuid4().hex, chunk) for chunk in chunks])
+    size = len(chunks[0])
+    eventually(lambda: recorded.stat().st_size >= len(expected) + len(chunks) * size)
+    observed = recorded.read_bytes()
+    assert observed.startswith(expected)
+    tail = observed[len(expected):]
+    assert sorted(tail[i:i + size] for i in range(0, len(tail), size)) == [chunk.encode() for chunk in chunks]
+    print("C04 five independent clients deliver each intact chunk once in any order")
+    return observed
+
+
+def verify_subscription(endpoint, request, session, pane, recorded, expected):
+    def live_pane():
+        return next(row for row in request("pane.list", {"session": session}) if row["id"] == pane)
+
+    tracked = live_pane()["pid"]
+    with Client(endpoint) as desktop:
+        desktop.call("session.attach", {"session": session, "rows": 30, "cols": 100})
+        with Client(endpoint) as subscriber:
+            subscriber.call("session.attach", {"session": session, "rows": 20, "cols": 70})
+            assert (live_pane()["rows"], live_pane()["cols"]) == (20, 70)
+            ack = subscriber.call("events.subscribe")
+            assert ack["subscribed"] is True
+            marker = uuid.uuid4().hex[:12].encode()
+            with Client(endpoint) as waiting:
+                assert waiting.call("health")["ok"]
+                identifier = uuid.uuid4().hex
+                send_frame(waiting.stream, {"version": 0, "id": identifier, "method": "pane.wait",
+                                            "params": {"pane": pane, "contains": marker.hex(), "timeout_ms": 5000}})
+                assert not select.select([waiting.stream], [], [], 0.05)[0], "Wait replied before marker delivery"
+                request("pane.sendText", {"pane": pane, "text": marker.decode()})
+                assert read_reply(waiting.stream, identifier)["result"]["matched"]
+            event = read_frame(subscriber.stream)
+            assert event["version"] == 0 and event["event"] == "state.changed"
+            assert event["revision"] > ack["revision"]
+            expected += marker
+            eventually(lambda: recorded.read_bytes() == expected)
+
+        def size_restored():
+            row = live_pane()
+            return (row["rows"], row["cols"]) == (30, 100)
+
+        eventually(size_restored)
+        row = live_pane()
+        assert row["pid"] == tracked and not row["ended"]
+        with Client(endpoint) as replacement:
+            replacement.call("session.attach", {"session": session, "rows": 30, "cols": 100})
+            frame = replacement.call("client.render")
+            assert (frame["session"], frame["window"], frame["active_pane"]) == (session, row["window"], pane)
+        os.kill(tracked, 0)
+
+        def subscribe():
+            with Client(endpoint) as observer:
+                return observer.call("events.subscribe")["subscribed"] is True
+
+        # Close more subscriptions than the listener's concurrent-client budget
+        # without producing terminal output between disconnects.
+        durations = []
+        for _ in range(65):
+            start = time.perf_counter()
+            eventually(subscribe)
+            durations.append(1000 * (time.perf_counter() - start))
+        assert desktop.call("client.render")["active_pane"] == pane
+    assert recorded.read_bytes() == expected
+    print("C06/C08 reconnect preserves the PTY, releases sizing and reuses idle subscription slots")
+    print(f"Subscription open and acknowledgment: {len(durations)} samples, "
+          f"median {median(durations):.3f} ms, max {max(durations):.3f} ms")
+    return expected
+
+
 def verify(binary):
     receiver = Path(__file__).parent / "primary/receiver.py"
-    with tempfile.TemporaryDirectory(prefix="ruwac-protocol-", dir="/private/tmp") as directory:
+    temporary_root = "/private/tmp" if sys.platform == "darwin" else None
+    with tempfile.TemporaryDirectory(prefix="ruwac-protocol-", dir=temporary_root) as directory:
         root = Path(directory)
         endpoint = root / "control.sock"
         recorded = root / "input"
@@ -117,9 +216,14 @@ def verify(binary):
             reply = subprocess.run(cli + ["request"], input=json.dumps({
                 "version": 0, "id": "literal", "method": "pane.sendText", "params": {"pane": pane, "text": text},
             }, ensure_ascii=False).encode(), capture_output=True, check=True, env=env, timeout=10)
-            assert json.loads(reply.stdout)["id"] == "literal"
+            literal = text.encode()
+            assert json.loads(reply.stdout) == {
+                "version": 0, "id": "literal", "result": {"queued_bytes": len(literal)},
+            }
+            # Observe text delivery through the receiver before requesting Enter.
+            eventually(lambda: recorded.read_bytes() == literal)
             request("pane.sendKey", {"pane": pane, "key": "Enter"})
-            expected = text.encode() + b"\r"
+            expected = literal + b"\r"
             eventually(lambda: recorded.read_bytes() == expected)
             request("pane.sendText", {"pane": pane, "text": "NUL\0"}, error="INVALID_TEXT")
             print("C01 exact literal CLI bytes, independent Enter and malformed-text rejection")
@@ -128,6 +232,7 @@ def verify(binary):
             parameters = {"pane": pane, "text": "once"}
             request("pane.sendText", parameters, key=key)
             request("pane.sendText", parameters, key=key)
+            request("pane.sendText", {"pane": pane, "text": "changed"}, key=key, error="IDEMPOTENCY_CONFLICT")
             eventually(lambda: recorded.read_bytes() == expected + b"once")
             capture = "SEEN:" + b"once".hex()
             request("pane.wait", {"pane": pane, "contains": capture, "timeout_ms": 5000})
@@ -135,7 +240,9 @@ def verify(binary):
             assert recorded.read_bytes() == expected + b"once"
             print("C04 same-key replay writes once; C08 wait observes capture and reports timeout")
 
-            tui_startup.verify(cli, env, request, created, recorded, expected + b"once", eventually)
+            expected = verify_concurrent_writes(endpoint, pane, recorded, expected + b"once")
+            expected = verify_subscription(endpoint, request, created["session"], pane, recorded, expected)
+            tui_startup.verify(cli, env, request, created, recorded, expected, eventually)
 
             with socket.socket(socket.AF_UNIX) as stream:
                 stream.settimeout(6)
