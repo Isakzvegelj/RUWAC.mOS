@@ -174,7 +174,7 @@
     {
       "id": "MAC-FEDORA-COPR",
       "capability": "Opt-in Fedora COPR installation and upgrade through a pinned SSH route",
-      "acceptance": "Generated DNF5 transactions use the shared zvegelj/apps COPR, retain installed desktop scope and restrict dependencies to enabled Fedora repositories. Migration covers the earlier dedicated COPR and refused elevation. A live Fedora transaction is a separate check.",
+      "acceptance": "Generated DNF5 transactions use the shared zvegelj/apps COPR, retain installed desktop scope and restrict dependencies to enabled Fedora repositories. Migration covers the earlier dedicated COPR and refused elevation. On Fedora 44 x86_64, DNF5 migrated 0.4.95-1.fc44 to the shared 0.4.96-1.fc44 RPM and the original daemon continued to answer health requests. Fedora 44 aarch64 had no published COPR chroot for this run.",
       "platforms": [
         "macOS",
         "Fedora source"
