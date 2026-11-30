@@ -284,9 +284,10 @@
       "tests": [
         "Tests/TerminalLinksTests.swift",
         "Tests/FileTransferPickerTests.swift",
+        "Tests/FileTransferPickerOwnershipTests.swift",
         "NativeFiles/tests/loopback.py"
       ],
-      "acceptance": "Native file Open and Save sheets remain tied to the owning workspace. If AppKit cannot create an Open panel, report the failure and preserve the workspace."
+      "acceptance": "Native file Open and Save sheets remain tied to the owning workspace. A missing owner or occupied sheet queue prevents presentation. If AppKit cannot create an Open panel, report the failure and preserve the workspace."
     },
     {
       "id": "MAC-ACCESSIBILITY",
