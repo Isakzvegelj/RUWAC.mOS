@@ -176,7 +176,7 @@ struct EndedTerminalTests {
     @Test func selectsDisplayedTextWhenThereIsNoAttachedRUWACClient() async throws {
         let marker = "Display fixture 漢字"
         let launch = TerminalLaunch(executable: "/bin/sh", arguments: [
-            "-c", #"sleep .25; printf '%s\n' "$1"; exec /bin/sleep 20"#, "fixture", marker,
+            "-c", #"printf '%s\n' "$1"; exec /bin/cat"#, "fixture", marker,
         ])
         let surface = TerminalSurface(launch: launch)
         let (shown, mount) = window()
@@ -188,9 +188,11 @@ struct EndedTerminalTests {
         }
         mount.attach(surface, owned: false)
         surface.view.workspaceSelection = selection
+        shown.makeKeyAndOrderFront(nil)
         try await waitUntil { displayedText(surface).contains("Display fixture") }
 
         surface.view.selectTerminalText(nil)
+        try await waitUntil { shown.attachedSheet != nil }
         let sheet = try #require(shown.attachedSheet)
         let content = try #require(sheet.contentView)
         func subview<T: NSView>(in view: NSView, matching match: (NSView) -> T?) -> T? {
@@ -210,7 +212,7 @@ struct EndedTerminalTests {
             return button
         })
         useSelection.performClick(nil)
-        try? await waitUntil { selection.text(in: shown) == marker }
+        try await waitUntil { shown.attachedSheet == nil && selection.text(in: shown) == marker }
         #expect(shown.attachedSheet == nil)
         #expect(selection.text(in: shown) == marker)
         #expect(surface.view.process.running)

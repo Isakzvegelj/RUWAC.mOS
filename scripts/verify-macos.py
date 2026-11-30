@@ -32,6 +32,11 @@ def hash_file(path):
     return result.hexdigest()
 
 
+def test_results(result_bundle):
+    command = ["xcrun", "xcresulttool", "get", "test-results", "summary", "--path", str(result_bundle)]
+    return json.loads(subprocess.check_output(command, text=True, timeout=30))
+
+
 def verify(args):
     os.umask(0o077)
     output = args.output.resolve()
@@ -166,11 +171,20 @@ def verify(args):
                 test_env["TEST_RUNNER_RUWAC_OLDER_ENGINE"] = str(args.older_engine)
             if args.previous_engine:
                 test_env["TEST_RUNNER_RUWAC_PREVIOUS_PORT_ENGINE"] = str(args.previous_engine)
-            native_log = run("app-tests", xcode + [
-                "test", "-destination", f"platform=macOS,arch={arch}", "-derivedDataPath", str(output / "debug"),
-                "-resultBundlePath", str(results), f"ARCHS={arch}", "ONLY_ACTIVE_ARCH=YES",
-                "PRODUCT_BUNDLE_IDENTIFIER=com.pzb.ruwac.mac.verify",
-            ], environment=test_env, timeout=1800)
+            try:
+                native_log = run("app-tests", xcode + [
+                    "test", "-destination", f"platform=macOS,arch={arch}", "-derivedDataPath", str(output / "debug"),
+                    "-resultBundlePath", str(results), f"ARCHS={arch}", "ONLY_ACTIVE_ARCH=YES",
+                    "PRODUCT_BUNDLE_IDENTIFIER=com.pzb.ruwac.mac.verify",
+                ], environment=test_env, timeout=1800)
+            except RuntimeError:
+                if args.show_failures and results.is_dir():
+                    try:
+                        for failure in test_results(results).get("testFailures", []):
+                            print("XCTest issue: " + json.dumps(failure), flush=True)
+                    except (OSError, ValueError, subprocess.SubprocessError) as error:
+                        print(f"XCTest summary unavailable: {error}", flush=True)
+                raise
         tested = native_log.read_text(errors="replace")
         for name in ("opensSavedLayoutWithTheSameAuthenticatedRDPAndFilesViews",
                      "authorizesOnlyTheReviewedKeyThroughRealOpenSSH",
@@ -178,7 +192,7 @@ def verify(args):
             if not re.search(r"Test " + name + r"\([^\n]*\) passed", tested):
                 raise RuntimeError(f"Required fixture produced no passing test: {name}")
 
-    summary = json.loads(read("xcrun", "xcresulttool", "get", "test-results", "summary", "--path", str(results)))
+    summary = test_results(results)
     app_tests = {field: summary[field] for field in ("passedTests", "failedTests", "skippedTests")}
     if not app_tests["passedTests"] or app_tests["failedTests"]:
         raise RuntimeError("Xcode recorded failed or missing application tests.")
