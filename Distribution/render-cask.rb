@@ -28,7 +28,11 @@ puts <<~CASK
     desc "Manage remote RUWAC terminals and files"
     homepage #{homepage.dump}
 
-    depends_on macos: ">= :sonoma"
+    if ::Version.new(::HOMEBREW_VERSION) >= ::Version.new("6.0.0")
+      depends_on macos: :sonoma
+    else
+      depends_on macos: ">= :sonoma"
+    end
 
     app "RUWAC.app"
   end
