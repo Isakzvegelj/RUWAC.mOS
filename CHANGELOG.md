@@ -6,6 +6,13 @@
 
 - Add optional native acceptance against an actual Fedora Secret Service through host-key-pinned OpenSSH.
 
+## 0.4.95m1
+
+- Preserve historical colors and text attributes when scrolling in an attached RUWAC terminal.
+
+- Make the live terminal's visible output available to VoiceOver, including Unicode text and line navigation.
+- Identify the machine or file associated with repeated sidebar and Files actions in accessibility labels.
+
 ## 0.4.94m4
 
 - Check Fedora COPR upgrades through sudo when DNF5 system package state requires administrator access.

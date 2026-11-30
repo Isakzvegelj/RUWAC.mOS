@@ -243,6 +243,10 @@ def verify(args):
     with tempfile.TemporaryDirectory(prefix="rwfocus-", dir="/private/tmp") as focus_fixture:
         python("terminal-focus", "Tests/Fixtures/client_focus.py", "--binary", engine, "--evidence", focus_fixture)
     python("terminal-pty", "NativeEngine/tests/macos-session.py", engine)
+    python("terminal-styled-history", "Tests/Fixtures/styled_history.py", engine)
+    if args.previous_engine:
+        python("terminal-styled-history-previous", "Tests/Fixtures/styled_history.py",
+               engine, "--history-engine", args.previous_engine)
     python("files-loopback", "NativeFiles/tests/loopback.py", binary_dir / "ruwac-macos-files", executables[0])
     python("rdp-loopback", "NativeRDP/tests/loopback.py", binary_dir / "ruwac-macos-rdp", rdp_peer)
     resources = app / "Contents/Resources/Resources"

@@ -209,6 +209,7 @@ struct MachineSidebar: View {
                        systemImage: machine.profile.favorite ? "star.fill" : "star") { favorite(machine) }
                     .buttonStyle(.borderless)
                     .labelStyle(.iconOnly)
+                    .accessibilityLabel(machine.profile.favorite ? "Remove \(machine.name) from Favorites" : "Add \(machine.name) to Favorites")
                 Button { connect(machine) } label: {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(machine.name).lineLimit(1)
@@ -218,19 +219,24 @@ struct MachineSidebar: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel("Connect to \(machine.name) by \(hasRDP ? "Remote Desktop" : "SSH")")
                 .help("Connect to \(machine.name)")
                 Button("Edit Machine…", systemImage: "pencil") { edit(machine) }
                     .buttonStyle(.borderless)
                     .labelStyle(.iconOnly)
+                    .accessibilityLabel("Edit \(machine.name)")
             }
             if hasSSH {
                 HStack(spacing: 8) {
                     Button("SSH Terminal", systemImage: "terminal") { launch(.shell, machine) }
+                        .accessibilityLabel("Open SSH Terminal for \(machine.name)")
                         .help("Open SSH Terminal")
                     Button("Files", systemImage: "folder") { launch(.files, machine) }
+                        .accessibilityLabel("Open Files for \(machine.name)")
                         .help("Open Files")
                     ForEach(RemoteAgent.allCases.filter(machine.profile.agents.enabled.contains)) { agent in
                         Button(agent.title, systemImage: agentSymbol(agent)) { launch(.agent(agent), machine) }
+                            .accessibilityLabel("Open \(agent.title) for \(machine.name)")
                             .help("Open \(agent.title)")
                     }
                 }

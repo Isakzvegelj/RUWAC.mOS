@@ -111,6 +111,33 @@ extension EnvironmentValues {
     }
 }
 
+private struct TerminalScreenText {
+    let text: NSString
+    let lines: [NSRange]
+
+    init(rows: [String]) {
+        let visible = rows.lastIndex(where: { !$0.isEmpty }).map { rows[...$0] } ?? rows.prefix(0)
+        var offset = 0
+        self.lines = visible.enumerated().map { index, line in
+            let count = line.utf16.count + (index + 1 < visible.count ? 1 : 0)
+            defer { offset += count }
+            return NSRange(location: offset, length: count)
+        }
+        self.text = visible.joined(separator: "\n") as NSString
+    }
+
+    func contains(_ range: NSRange) -> Bool {
+        range.location >= 0 && range.location <= text.length && range.length >= 0
+            && range.length <= text.length - range.location
+    }
+
+    func line(at index: Int) -> Int {
+        guard index >= 0, index <= text.length else { return NSNotFound }
+        return lines.firstIndex { NSLocationInRange(index, $0) }
+            ?? (index == text.length ? lines.indices.last : nil) ?? NSNotFound
+    }
+}
+
 final class WorkspaceTerminalView: LocalProcessTerminalView {
     weak var workspaceSelection: WorkspaceSelection?
     weak var sizingControl: TerminalSizingControl?
@@ -118,6 +145,57 @@ final class WorkspaceTerminalView: LocalProcessTerminalView {
     var displayPaletteVivid = true
     lazy var defaultTerminalColors = (background: nativeBackgroundColor, foreground: nativeForegroundColor, caret: caretColor)
     private(set) var engineTextSelectionReady = false
+
+    override func isAccessibilityElement() -> Bool { true }
+    override func accessibilityRole() -> NSAccessibility.Role? { .textArea }
+    override func accessibilityLabel() -> String? { "Terminal output" }
+    override func accessibilityHelp() -> String? { "Read the visible terminal text. Use the keyboard to type in the terminal." }
+    override func isAccessibilitySelectorAllowed(_ selector: Selector) -> Bool {
+        selector != #selector(setAccessibilityValue(_:)) && super.isAccessibilitySelectorAllowed(selector)
+    }
+
+    override func accessibilityValue() -> Any? { accessibleTerminal.text as String }
+    override func accessibilityNumberOfCharacters() -> Int { accessibleTerminal.text.length }
+    override func accessibilityVisibleCharacterRange() -> NSRange {
+        NSRange(location: 0, length: accessibleTerminal.text.length)
+    }
+
+    override func accessibilityString(for range: NSRange) -> String? {
+        let screen = accessibleTerminal
+        guard screen.contains(range) else { return nil }
+        return screen.text.substring(with: range)
+    }
+
+    override func accessibilityLine(for index: Int) -> Int { accessibleTerminal.line(at: index) }
+
+    override func accessibilityRange(forLine line: Int) -> NSRange {
+        let screen = accessibleTerminal
+        return screen.lines.indices.contains(line) ? screen.lines[line] : NSRange(location: NSNotFound, length: 0)
+    }
+
+    override func accessibilityFrame(for range: NSRange) -> NSRect {
+        let screen = accessibleTerminal
+        let terminal = getTerminal()
+        guard screen.contains(range), let window, let pixels = cellSizeInPixels(source: terminal) else { return .zero }
+        let start = screen.line(at: range.location)
+        let end = screen.line(at: range.location + max(0, range.length - 1))
+        guard start != NSNotFound, end != NSNotFound, pixels.height > 0 else { return .zero }
+        let height = CGFloat(pixels.height) / window.backingScaleFactor
+        let y = isFlipped ? bounds.minY + CGFloat(start) * height : bounds.maxY - CGFloat(end + 1) * height
+        let rows = NSRect(x: bounds.minX, y: y, width: bounds.width, height: CGFloat(end - start + 1) * height)
+        return window.convertToScreen(convert(rows.intersection(bounds), to: nil))
+    }
+
+    private var accessibleTerminal: TerminalScreenText {
+        let terminal = getTerminal()
+        let rows = (0..<terminal.rows).map { row in
+            terminal.getLine(row: row)?.translateToString(trimRight: true, skipNullCellsFollowingWide: true) {
+                terminal.getCharacter(for: $0)
+            }.replacingOccurrences(of: "\u{0}", with: " ") ?? ""
+        }
+        return TerminalScreenText(rows: rows)
+    }
+
     func enableDesktopControls(copy: Bool) {
         getTerminal().registerOscHandler(code: 7779) { [weak self] message in
             guard let self else { return }

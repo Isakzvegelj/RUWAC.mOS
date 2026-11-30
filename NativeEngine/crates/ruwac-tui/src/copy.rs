@@ -75,10 +75,10 @@ pub fn backspace(text: &mut String) {
         text.truncate(byte);
     }
 }
-#[derive(Clone)]
 pub struct Line {
     pub text: String,
     pub wrapped: bool,
+    pub styles: Vec<(usize, [String; 2])>,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Position {
@@ -141,7 +141,7 @@ impl Copy {
         }
     }
     /// History text is immutable; attach styles only to matching live rows.
-    /// Older scrollback has no style metadata and remains plain text.
+    /// Engines without styled history still retain the matching live styles.
     pub fn preserve_live_styles(&mut self, snapshot: &serde_json::Value) {
         if self.styles_captured {
             return;
@@ -175,18 +175,24 @@ impl Copy {
             }
         }
     }
-    fn style(&self, row: usize, col: usize, selected: bool) -> String {
-        self.live_styles
-            .get(&row)
-            .and_then(|cells| cells.get(col))
-            .map(|cell| format!("\x1b[{}m", super::cell_style(cell, selected)))
-            .unwrap_or_else(|| {
-                if selected {
-                    "\x1b[0;7m".into()
-                } else {
-                    "\x1b[0m".into()
-                }
-            })
+    fn style(&self, row: usize, col: usize, byte: Option<usize>, selected: bool) -> String {
+        if let Some(cell) = self.live_styles.get(&row).and_then(|cells| cells.get(col)) {
+            return format!("\x1b[{}m", super::cell_style(cell, selected));
+        }
+        if let Some(byte) = byte {
+            let runs = &self.lines[row].styles;
+            if let Some(index) = runs
+                .partition_point(|(start, _)| *start <= byte)
+                .checked_sub(1)
+            {
+                return runs[index].1[usize::from(selected)].clone();
+            }
+        }
+        if selected {
+            "\x1b[0;7m".into()
+        } else {
+            "\x1b[0m".into()
+        }
     }
     fn snap(&self, row: usize, col: usize, forward: bool) -> usize {
         let mut start = 0;
@@ -612,20 +618,20 @@ impl Copy {
         for row in self.top..(self.top + height).min(self.lines.len()) {
             out.push_str(&format!("\x1b[{};1H", row - self.top + 1));
             let mut col = 0;
-            for g in self.lines[row].text.graphemes(true) {
+            for (byte, g) in self.lines[row].text.grapheme_indices(true) {
                 let w = width(g).max(1);
                 let selected = self
                     .bounds(row)
                     .is_some_and(|(a, b)| col <= b && col + w > a);
                 if col >= self.left && col + w <= self.left + columns {
-                    let next = self.style(row, col, selected);
+                    let next = self.style(row, col, Some(byte), selected);
                     if next != style {
                         out.push_str(&next);
                         style = next;
                     }
                     out.push_str(&clip(g, w));
                 } else if col < self.left && col + w > self.left {
-                    let next = self.style(row, col, selected);
+                    let next = self.style(row, col, Some(byte), selected);
                     if next != style {
                         out.push_str(&next);
                         style = next;
@@ -641,7 +647,7 @@ impl Copy {
                 let selected = self
                     .bounds(row)
                     .is_some_and(|(a, b)| blank >= a && blank <= b);
-                let next = self.style(row, blank, selected);
+                let next = self.style(row, blank, None, selected);
                 if next != style {
                     out.push_str(&next);
                     style = next;
@@ -694,6 +700,7 @@ mod tests {
                 .map(|n| Line {
                     text: format!("line {n:03}"),
                     wrapped: false,
+                    styles: Vec::new(),
                 })
                 .collect(),
             20,
@@ -722,6 +729,7 @@ mod tests {
                 .map(|_| Line {
                     text: "a".repeat(200),
                     wrapped: false,
+                    styles: Vec::new(),
                 })
                 .collect(),
             200,
@@ -745,6 +753,7 @@ mod tests {
             vec![Line {
                 text: "AB".into(),
                 wrapped: false,
+                styles: Vec::new(),
             }],
             2,
             Position { row: 0, col: 0 },
@@ -783,14 +792,17 @@ mod tests {
                 Line {
                     text: "A界e\u{301}🧪Z".into(),
                     wrapped: true,
+                    styles: Vec::new(),
                 },
                 Line {
                     text: "NEXT tail".into(),
                     wrapped: false,
+                    styles: Vec::new(),
                 },
                 Line {
                     text: "短".into(),
                     wrapped: false,
+                    styles: Vec::new(),
                 },
             ],
             12,

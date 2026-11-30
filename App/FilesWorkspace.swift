@@ -155,9 +155,12 @@ struct FilesWorkspace: View {
             }
             if entry.directory {
                 Button("Open") { request = FileRequest(path: directory.appending(entry.name)) }
+                    .accessibilityLabel("Open folder \(entry.name)")
             } else if entry.size != nil {
                 Button("Download", systemImage: "arrow.down.circle") { download(entry, in: directory, method: .sftp) }
-                    .labelStyle(.iconOnly).help("Download \(entry.name)").disabled(busy)
+                    .labelStyle(.iconOnly)
+                    .accessibilityLabel("Download \(entry.name)")
+                    .help("Download \(entry.name)").disabled(busy)
             }
             if entry.directory || entry.link || entry.size != nil {
                 Menu {

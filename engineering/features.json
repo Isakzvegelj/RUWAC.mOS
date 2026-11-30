@@ -1,5 +1,5 @@
 {
-  "revision": "mac-acceptance-8",
+  "revision": "mac-acceptance-9",
   "features": [
     {
       "id": "C01",
@@ -136,6 +136,20 @@
         "NativeEngine/tests/macos-session.py",
         "Tests/Fixtures/client_focus.py"
       ]
+    },
+    {
+      "id": "TUI-NESTED-WHEEL-STYLED-HISTORY",
+      "capability": "Styled wheel scrollback through nested terminal clients",
+      "platforms": [
+        "primary",
+        "macOS"
+      ],
+      "status": "fixture-verified",
+      "tests": [
+        "Tests/Fixtures/styled_history.py",
+        "NativeEngine/crates/ruwac-term/src/lib.rs"
+      ],
+      "acceptance": "The packaged TUI shows retained foreground, background and bold on a previously offscreen row without styling the plain neighbor. Engine tests protect canonical text, page progress and newer retained styles under the style budget."
     },
     {
       "id": "MAC-SSH",
@@ -275,12 +289,13 @@
     },
     {
       "id": "MAC-ACCESSIBILITY",
-      "capability": "VoiceOver navigation and native dialog focus",
+      "capability": "VoiceOver navigation, live terminal output and native dialog focus",
       "platforms": [
         "macOS"
       ],
       "status": "partial",
       "tests": [
+        "Tests/TerminalAccessibilityTests.swift",
         "Tests/RDPCanvasTests.swift",
         "Tests/FileTransferPickerTests.swift"
       ]

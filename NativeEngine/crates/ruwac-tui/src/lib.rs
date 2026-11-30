@@ -417,6 +417,7 @@ struct Connection {
     sizing_lease: Option<String>,
     viewport: Option<(u16, u16)>,
     render_links: bool,
+    styled_history: bool,
 }
 impl Connection {
     fn new(stream: UnixStream) -> Self {
@@ -425,6 +426,7 @@ impl Connection {
             sizing_lease: None,
             viewport: None,
             render_links: false,
+            styled_history: false,
         }
     }
 }
@@ -1406,6 +1408,25 @@ enum Mode {
     },
     Help(usize),
 }
+fn valid_history_color(value: &Value) -> bool {
+    value.is_u64()
+        || value.as_array().is_some_and(|rgb| {
+            rgb.len() == 3
+                && rgb
+                    .iter()
+                    .all(|value| value.as_u64().is_some_and(|n| n <= 255))
+        })
+}
+fn valid_history_style(value: &Value) -> bool {
+    value.as_array().is_some_and(|cell| {
+        cell.len() == 7
+            && valid_history_color(&cell[2])
+            && valid_history_color(&cell[3])
+            && cell[6].is_object()
+            && (cell[6]["underline_color"].is_null()
+                || valid_history_color(&cell[6]["underline_color"]))
+    })
+}
 fn history_rows(page: &Value, legacy: bool) -> io::Result<Vec<copy::Line>> {
     if legacy {
         let flags = page["wrapped"]
@@ -1430,6 +1451,7 @@ fn history_rows(page: &Value, legacy: bool) -> io::Result<Vec<copy::Line>> {
         return Ok(vec![copy::Line {
             text: text.into(),
             wrapped,
+            styles: Vec::new(),
         }]);
     }
     page["rows"]
@@ -1444,16 +1466,38 @@ fn history_rows(page: &Value, legacy: bool) -> io::Result<Vec<copy::Line>> {
             let wrapped = row["wrapped"]
                 .as_bool()
                 .ok_or_else(|| io::Error::other("Canonical wrap flag missing"))?;
+            let mut styles: Vec<(usize, [String; 2])> = Vec::new();
+            for run in row["styles"].as_array().into_iter().flatten() {
+                let Some(byte) = run[0].as_u64().and_then(|n| usize::try_from(n).ok()) else {
+                    continue;
+                };
+                if byte < text.len()
+                    && text.is_char_boundary(byte)
+                    && styles.last().is_none_or(|(previous, _)| *previous < byte)
+                    && valid_history_style(&run[1])
+                {
+                    styles.push((
+                        byte,
+                        [false, true]
+                            .map(|selected| format!("\x1b[{}m", cell_style(&run[1], selected))),
+                    ));
+                }
+            }
             Ok(copy::Line {
                 text: text.into(),
                 wrapped,
+                styles,
             })
         })
         .collect()
 }
 
 fn history(s: &mut Connection, pane: &str) -> io::Result<copy::Copy> {
-    let metadata = match call(s, "pane.history.freeze", json!({"pane":pane})) {
+    let mut freeze = json!({"pane":pane});
+    if s.styled_history {
+        freeze["styles"] = json!(true);
+    }
+    let metadata = match call(s, "pane.history.freeze", freeze) {
         Ok(metadata) if metadata["snapshot"].as_str().is_some() => metadata,
         Ok(_) => return Err(io::Error::other("History snapshot ID missing")),
         Err(e)
@@ -1499,6 +1543,7 @@ fn history(s: &mut Connection, pane: &str) -> io::Result<copy::Copy> {
         // Index in the full history of the first line kept.
         let mut first = offset;
         let mut bytes = 0;
+        let mut style_runs = 0;
         while offset < total {
             let mut params = json!({"pane":pane,"offset":offset,"lines":if legacy_rows {1}else{500},"epoch":metadata["epoch"]});
             if let Some(pin) = &pin {
@@ -1510,21 +1555,23 @@ fn history(s: &mut Connection, pane: &str) -> io::Result<copy::Copy> {
                 return Err(io::Error::other("Inconsistent history snapshot rejected"));
             }
             let rows = history_rows(&page, legacy_rows)?;
-            for row in &rows {
+            let count = rows.len();
+            for mut row in rows {
                 bytes += row.text.len() + 1;
-                lines.push_back(row.clone());
+                if style_runs + row.styles.len() > 65_536 {
+                    row.styles.clear();
+                }
+                style_runs += row.styles.len();
+                lines.push_back(row);
                 while bytes > 8 * 1024 * 1024 {
-                    match lines.pop_front() {
-                        Some(old) => {
-                            bytes -= old.text.len() + 1;
-                            first += 1;
-                        }
-                        None => break,
-                    }
+                    let old: copy::Line = lines.pop_front().expect("history contains bytes");
+                    bytes -= old.text.len() + 1;
+                    style_runs -= old.styles.len();
+                    first += 1;
                 }
             }
             let next = page["next_offset"].as_u64().unwrap_or(0) as usize;
-            if next != offset + rows.len() || next <= offset || next > total {
+            if next != offset + count || next <= offset || next > total {
                 return Err(io::Error::other("History paging failed"));
             }
             offset = next;
@@ -1982,6 +2029,7 @@ pub fn attach_with_role(
         ancestor = parent;
     }
     let capabilities = call(&mut s, "capabilities", json!({}))?;
+    s.styled_history = capabilities["history_style_encoding"] == "runs-v1";
     let limits = ruwac_protocol::TerminalLimits::advertised(&capabilities);
     if viewer && capabilities["non_sizing_viewer"] != 1 {
         return Err(io::Error::other(
@@ -3542,6 +3590,24 @@ mod legacy_history_tests {
         assert!(history_rows(&json!({"text":"a\nb\n","wrapped":[false]}), true).is_err());
         assert!(history_rows(&json!({"text":"a","wrapped":[false]}), true).is_err());
         assert!(history_rows(&json!({"text":"a\n","wrapped":[false,false]}), true).is_err());
+    }
+    #[test]
+    fn canonical_history_ignores_invalid_styles_without_changing_text() {
+        let rows = history_rows(
+            &json!({"rows":[{
+                "text":"é-red", "wrapped":false,
+                "styles":[[0,["",false,[1,2],257,false,false,{}]],
+                    [1,["",false,1,257,false,false,{}]],
+                    [2,["",false,1,257,false,false,{"underline_color":[1,"x",3]}]],
+                    [3,["",false,1,257,false,false,{}]]]
+            }]}),
+            false,
+        )
+        .unwrap();
+        assert_eq!(rows[0].text, "é-red");
+        assert_eq!(rows[0].styles.len(), 1);
+        assert_eq!(rows[0].styles[0].0, 3);
+        assert!(rows[0].styles[0].1[0].contains(";31;"));
     }
     fn legacy_copy(changed: bool, denied: bool) -> io::Result<copy::Copy> {
         let (mut client, mut server) = UnixStream::pair().unwrap();

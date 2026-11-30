@@ -1400,6 +1400,10 @@ mod tests {
         let frozen = t.freeze_styled_history(false).unwrap();
         assert!(frozen.styles_truncated);
         assert_eq!(frozen.rows, t.freeze_history().rows);
+        let styles = frozen.styles.as_ref().unwrap();
+        let newest_text_row = frozen.rows.iter().rposition(|(row, _)| !row.is_empty()).unwrap();
+        assert!(styles[0].is_empty());
+        assert_eq!(styles[newest_text_row].len(), 200);
         let mut offset = 0;
         while offset < frozen.rows.len() {
             let page = frozen.page(offset, 500);
