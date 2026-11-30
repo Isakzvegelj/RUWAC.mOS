@@ -845,8 +845,11 @@ fn bind_original_host(args: &mut [String], session: &ssh2::Session) -> Result<te
             ssh2::KnownHostFileKind::OpenSSH,
         )
         .map_err(error)?;
-    let directory = tempfile::Builder::new().prefix("ruwac-host-pin-")
-        .tempdir_in("/private/tmp").map_err(error)?;
+    let temporary_root = if cfg!(target_os = "macos") { "/private/tmp" } else { "/tmp" };
+    let directory = tempfile::Builder::new()
+        .prefix("ruwac-host-pin-")
+        .tempdir_in(temporary_root)
+        .map_err(error)?;
     fs::set_permissions(directory.path(), fs::Permissions::from_mode(0o700)).map_err(error)?;
     let pin = directory.path().join("known_hosts");
     let mut file = fs::OpenOptions::new().write(true).create_new(true).mode(0o400)
@@ -1067,7 +1070,19 @@ fn clean_local(path: &Path) -> Result<(), String> {
 fn rename_local(from: &Path, to: &Path) -> Result<(), String> {
     let from = std::ffi::CString::new(from.as_os_str().as_bytes()).map_err(error)?;
     let to = std::ffi::CString::new(to.as_os_str().as_bytes()).map_err(error)?;
-    if unsafe { libc::renamex_np(from.as_ptr(), to.as_ptr(), libc::RENAME_EXCL) } != 0 {
+    #[cfg(target_os = "macos")]
+    let result = unsafe { libc::renamex_np(from.as_ptr(), to.as_ptr(), libc::RENAME_EXCL) };
+    #[cfg(target_os = "linux")]
+    let result = unsafe {
+        libc::renameat2(
+            libc::AT_FDCWD,
+            from.as_ptr(),
+            libc::AT_FDCWD,
+            to.as_ptr(),
+            libc::RENAME_NOREPLACE,
+        )
+    };
+    if result != 0 {
         return Err(error(std::io::Error::last_os_error()));
     }
     for path in [from.as_c_str(), to.as_c_str()] {
