@@ -200,7 +200,6 @@
     {
       "id": "MAC-FEDORA-COPR",
       "capability": "Opt-in Fedora COPR installation and upgrade through a pinned SSH route",
-      "acceptance": "Generated DNF5 transactions use the shared zvegelj/apps COPR, retain installed desktop scope and restrict dependencies to enabled Fedora repositories. Migration covers the earlier dedicated COPR and refused elevation. Live Fedora 44 x86_64 fixtures verified a clean CLI install of 0.4.98 and separate CLI-only and CLI-plus-desktop upgrades from 0.4.95 to 0.4.98. The clean install started the new daemon. Both upgrades retained the original daemon PID, Unix socket and five original pane and process identities. Each original terminal receiver replayed the exact before-and-after input bytes. All three checked protected DNF state, scoped elevation, the installed package set and its signatures. Fedora 44 aarch64 had no published COPR chroot for this run.",
       "platforms": [
         "macOS",
         "Fedora source"
@@ -213,7 +212,7 @@
         "Tests/Fixtures/fedora-copr-terminals.py",
         ".github/workflows/verification.yml"
       ],
-      "acceptance": "The optional Fedora 44 and 45 x86_64 job runs an actual legacy COPR migration against an existing daemon with protected DNF state. The portable fixture also checks the installed desktop package path."
+      "acceptance": "Generated DNF5 transactions use the shared zvegelj/apps COPR, retain installed desktop scope and restrict dependencies to enabled Fedora repositories. Migration covers the earlier dedicated COPR and refused elevation. Live Fedora 44 and 45 x86_64 fixtures verified clean CLI installs and separate CLI-only and CLI-plus-desktop updates from 0.4.95 to both 0.4.98 and 0.4.99. Each clean install started the new daemon. All four upgrades for each release retained the original daemon PID, Unix socket and five original pane and process identities. Each original terminal receiver replayed the exact before-and-after input bytes. Every job checked protected DNF state, scoped elevation, the installed package set and its signatures. The shared COPR had no Fedora 44 or 45 aarch64 chroot for this run. The portable fixture also checks the installed desktop package path."
     },
     {
       "id": "MAC-REMMINA-CREDENTIALS",
@@ -317,13 +316,12 @@
         "macOS"
       ],
       "status": "partial",
-      "acceptance": "Move the same live terminal and Dynamic RDP session between physical displays with different backing scales. Verify generated document hit testing, remote redraw and pointer targeting at both scales.",
       "tests": [
         "Tests/TerminalLinksTests.swift",
         "Tests/RDPCanvasTests.swift",
         "NativeRDP/tests/loopback.py"
       ],
-      "acceptance": "The native receipt requires the real terminal document-link fixture and the remote canvas scale-change fixture. Switching physical displays remains a separate physical acceptance check."
+      "acceptance": "The native receipt requires the real terminal document-link fixture and the remote canvas scale-change fixture. Switching physical displays remains a separate physical acceptance check. Move the same live terminal and Dynamic RDP session between physical displays with different backing scales. Verify generated document hit testing, remote redraw and pointer targeting at both scales."
     },
     {
       "id": "MAC-FINDER",
@@ -347,13 +345,12 @@
         "macOS"
       ],
       "status": "partial",
-      "acceptance": "Verify VoiceOver navigation and live terminal text, remote canvas identity, keyboard-driven Files sheets and focus restoration on a physical Mac.",
       "tests": [
         "Tests/TerminalAccessibilityTests.swift",
         "Tests/RDPCanvasTests.swift",
         "Tests/FileTransferPickerTests.swift"
       ],
-      "acceptance": "The native receipt requires visible terminal text, hidden scrollback and the connected RDP canvas accessibility state. VoiceOver navigation and native keyboard focus still require physical acceptance."
+      "acceptance": "The native receipt requires visible terminal text, hidden scrollback and the connected RDP canvas accessibility state. VoiceOver navigation and native keyboard focus still require physical acceptance. Verify VoiceOver navigation and live terminal text, remote canvas identity, keyboard-driven Files sheets and focus restoration on a physical Mac."
     },
     {
       "id": "MAC-PRINTING",
