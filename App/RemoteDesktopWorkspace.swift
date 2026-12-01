@@ -57,40 +57,12 @@ struct RemoteDesktopWorkspace: View {
         VStack(spacing: 0) {
             controls
             Divider()
-            Group {
-                if worker.isRunning {
-                    ZStack {
-                        RDPCanvas(image: worker.frame, display: settings.display, selected: active,
-                                  send: sendManual, focus: setFocus, resize: requestResize,
-                                  selectionPaste: selectionPaste, focusRequest: focusRequest)
-                        if worker.frame == nil {
-                            ProgressView(worker.message.isEmpty ? "Connecting…" : worker.message)
-                                .padding(18).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
-                        }
-                        if assistance != nil, worker.frame != nil {
-                            VStack(spacing: 12) {
-                                ProgressView("Signing in to GNOME…")
-                                Button("Cancel Sign-In") { stopAssistance() }
-                            }
-                            .padding(22).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10))
-                        }
+            GeometryReader { geometry in
+                viewportContent(height: geometry.size.height)
+                    .frame(width: geometry.size.width, height: geometry.size.height)
+                    .onChange(of: RDPViewportSize(geometry.size), initial: true) { _, size in
+                        viewport.record(size, at: .now)
                     }
-                } else {
-                    GeometryReader { viewport in
-                        ScrollView { connectionForm.frame(minHeight: viewport.size.height) }
-                            .disabled(pendingConnection != nil)
-                    }
-                }
-            }
-            .background {
-                GeometryReader { geometry in
-                    Color.clear
-                        .allowsHitTesting(false)
-                        .accessibilityHidden(true)
-                        .onChange(of: RDPViewportSize(geometry.size), initial: true) { _, size in
-                            viewport.record(size, at: .now)
-                        }
-                }
             }
         }
         .onAppear {
@@ -212,6 +184,31 @@ struct RemoteDesktopWorkspace: View {
         }
         .padding(10)
         .background(.bar)
+    }
+
+    private func viewportContent(height: CGFloat) -> some View {
+        ZStack {
+            if worker.isRunning {
+                RDPCanvas(image: worker.frame, display: settings.display, selected: active,
+                          send: sendManual, focus: setFocus, resize: requestResize,
+                          selectionPaste: selectionPaste, focusRequest: focusRequest)
+                if worker.frame == nil {
+                    ProgressView(worker.message.isEmpty ? "Connecting…" : worker.message)
+                        .padding(18).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
+                }
+                if assistance != nil, worker.frame != nil {
+                    VStack(spacing: 12) {
+                        ProgressView("Signing in to GNOME…")
+                        Button("Cancel Sign-In") { stopAssistance() }
+                    }
+                    .padding(22).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10))
+                }
+            } else {
+                ScrollView { connectionForm.frame(minHeight: height) }
+                    .disabled(pendingConnection != nil)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private var connectionForm: some View {

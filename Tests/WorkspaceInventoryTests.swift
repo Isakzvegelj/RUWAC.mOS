@@ -229,8 +229,30 @@ struct WorkspaceInventoryTests {
         window.orderFront(nil)
         defer { worker.close(); window.close() }
 
-        let image = try await waitUntil { worker.frame }
-        let allocated = try await waitUntil { canvas(in: hosting).flatMap { RDPViewportSize($0.bounds.size) } }
+        func startupValue<T>(_ stage: String, _ read: () -> T?) async -> T? {
+            do {
+                return try await waitUntil(read)
+            } catch {
+                let phases = ["ready", "connecting", "connected", "reconnecting", "display_change", "disconnected", "error"]
+                let phase = phases.contains(worker.phase) ? worker.phase : "other"
+                let certificateOffered = worker.certificate != nil
+                let mountedSize = RDPViewportSize(hosting.bounds.size)
+                let width = mountedSize?.width ?? 0
+                let height = mountedSize?.height ?? 0
+                let state = [
+                    "Hosting size \(width) × \(height).",
+                    "Credential reads \(credentialReads). Attempted \(worker.attemptedConnection).",
+                    "Phase \(phase). Certificate offered \(certificateOffered). Decoded updates \(worker.decodedUpdates).",
+                ].joined(separator: " ")
+                Issue.record("Dynamic RDP fixture did not reach \(stage). \(state)")
+                return nil
+            }
+        }
+
+        guard let image = await startupValue("the first decoded frame", { worker.frame }),
+              let allocated = await startupValue("the mounted canvas", {
+                  canvas(in: hosting).flatMap { RDPViewportSize($0.bounds.size) }
+              }) else { return }
         #expect(credentialReads == 1)
         #expect(allocated.width != 1_280)
         #expect(image.width == allocated.width)
