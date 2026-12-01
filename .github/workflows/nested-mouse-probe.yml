@@ -1,0 +1,54 @@
+name: Intel nested mouse diagnostic
+
+on:
+  push:
+    branches: [readiness/nested-mouse-intel-probe]
+
+permissions:
+  contents: read
+
+jobs:
+  mouse:
+    name: Compare both nested-mouse fixtures on one Intel engine
+    runs-on: macos-15-intel
+    timeout-minutes: 18
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "14.0"
+      PYTHONDONTWRITEBYTECODE: "1"
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+          fetch-depth: 4
+      - run: |
+          source=806038c1266bd2e9650358c8249be66e702c5b52
+          previous=3630fa686ab88a00689b0dfa91cee964bef2db91
+          test "$(git rev-parse HEAD^)" = "$source"
+          changes=$(printf '%s\n' .github/workflows/nested-mouse-probe.yml scripts/public-files.py)
+          test "$(git diff --name-only "$source" HEAD)" = "$changes"
+          test "$(git rev-parse "$source^")" = "$previous"
+          test "$(git rev-parse "$source:NativeEngine")" = 33688335562b6c42e15ae08211db7d5bd836e34c
+          test "$(uname -m)" = x86_64
+          sw_vers
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          rustc -vV | grep -Fx 'host: x86_64-apple-darwin'
+          export CARGO_TARGET_DIR="$RUNNER_TEMP/ruwac-cargo"
+          cargo build --locked --release --manifest-path NativeEngine/Cargo.toml --bin ruwac
+          cli="$CARGO_TARGET_DIR/release/ruwac"
+          test -x "$cli"
+          "$cli" --version
+          shasum -a 256 "$cli" Tests/Fixtures/nested_mouse.py
+          old="$RUNNER_TEMP/previous"
+          mkdir "$old"
+          git archive "$previous" Tests/Fixtures | tar -xf - -C "$old"
+          shasum -a 256 "$old/Tests/Fixtures/nested_mouse.py"
+          if python3 -B "$old/Tests/Fixtures/nested_mouse.py" "$cli"; then
+            echo 'Previous fixture passed this engine-only run.'
+          else
+            echo 'Previous fixture reproduced a failure on this Intel runner.'
+          fi
+          for attempt in 1 2 3; do
+            echo "Current fixture attempt $attempt"
+            python3 -B Tests/Fixtures/nested_mouse.py "$cli"
+          done
