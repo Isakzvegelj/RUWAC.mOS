@@ -1049,6 +1049,7 @@ impl Terminal {
     fn grid_encoded(&self, g: &Grid<Cell>, alternate: bool, compact: bool) -> Value {
         let mut palette = Vec::new();
         let mut keys = std::collections::HashMap::new();
+        let mut previous = None;
         let mut rows = Vec::with_capacity(self.rows as usize);
         for r in 0..self.rows as usize {
             let mut cells = Vec::with_capacity(self.cols as usize);
@@ -1067,9 +1068,20 @@ impl Terminal {
                         cell.underline_color().map(packed_color),
                     )
                 });
-                if let Some(index) = key.as_ref().and_then(|key| keys.get(key)) {
-                    cells.push(Value::from(*index));
-                    continue;
+                if let Some(key) = key {
+                    // Consecutive cells often share a glyph and style, especially
+                    // in blank space. Use the same key as the full dictionary.
+                    if let Some((last, index)) = previous
+                        && last == key
+                    {
+                        cells.push(Value::from(index));
+                        continue;
+                    }
+                    if let Some(&index) = keys.get(&key) {
+                        previous = Some((key, index));
+                        cells.push(Value::from(index));
+                        continue;
+                    }
                 }
                 let mut s = cell.c.to_string();
                 s.extend(combining);
@@ -1114,6 +1126,7 @@ impl Terminal {
                 if let Some(key) = key {
                     let index = palette.len();
                     keys.insert(key, index);
+                    previous = Some((key, index));
                     palette.push(value);
                     cells.push(Value::from(index));
                 } else {
@@ -2059,6 +2072,35 @@ mod tests {
             assert_eq!(t.snapshot()["cells"][0][1].as_array().unwrap().len(), 6);
         }
     }
+    #[test]
+    fn adjacent_palette_hits_preserve_combining_text_and_styles() {
+        let mut t = Terminal::new(4, 24);
+        t.feed(
+            concat!(
+                "\x1b[4;58;2;1;2;3me\u{301}e\u{301}e\u{302}",
+                "\x1b[58;2;4;5;6me\u{301}e\u{301}",
+                "\x1b[58;2;1;2;3me\u{301}e\u{301}",
+                "\x1b[0me\u{301}e\u{301}",
+            )
+            .as_bytes(),
+        );
+
+        let plain = t.snapshot();
+        let compact = t.render_snapshot(true);
+        assert_eq!(compact["cell_encoding"], "palette-v1");
+        assert_eq!(
+            &compact["cell_indices"][0].as_array().unwrap()[..9],
+            json!([0, 0, 1, 2, 2, 0, 0, 3, 3]).as_array().unwrap(),
+        );
+        let mut frame = json!({"panes": [{"grid": compact}]});
+        ruwac_protocol::render_cells::expand_frame(&mut frame).unwrap();
+        assert_eq!(frame["panes"][0]["grid"], plain);
+        assert_eq!(
+            Terminal::restore(t.checkpoint_archive()).unwrap().snapshot()["cells"],
+            plain["cells"],
+        );
+    }
+
     #[test]
     fn underline_color_participates_in_palette_identity() {
         let mut t = Terminal::new(4, 20);

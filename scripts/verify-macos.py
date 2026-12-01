@@ -350,7 +350,12 @@ def verify(args, checkpoint):
             ssh.mkdir()
             keys.mkdir()
             resources.enter_context(peer([sys.executable, "-B", str(source / "Tests/Fixtures/workspace-endpoints.py"),
-                                          str(ssh), str(rdp)], ssh / "ready", output / "ssh-app-fixture.log", env))
+                                          str(ssh), str(rdp)], ssh / "ready", output / "ssh-app-fixture.log", env,
+                                         startup_timeout=30, startup_phases=(
+                                             "preview-http-bind", "ssh-key-generation", "profile-preparation",
+                                             "rdp-certificate", "sshd-listener", "ssh-authentication",
+                                             "sshd-bind-conflict", "profile-publication",
+                                         )))
             resources.enter_context(peer([sys.executable, "-B", str(source / "Tests/ssh-key-authorization-fixture.py"),
                                           str(keys)], keys / "ready", output / "key-fixture.log", env))
             transfer_state = config / "transfer-state"
@@ -360,6 +365,8 @@ def verify(args, checkpoint):
                         "TEST_RUNNER_RUWAC_WINDOW_FIXTURE_ACCEPTED": str(rdp / "accepted-marker-0.json"),
                         "TEST_RUNNER_RUWAC_KEY_AUTHORIZATION_FIXTURE": str(keys),
                         "TEST_RUNNER_RUWAC_SSH_JUMP_FIXTURE": "1", "TEST_RUNNER_RUWAC_REMMINA_CREDENTIAL_FIXTURE": "1"}
+            if developer_dir := env.get("DEVELOPER_DIR"):
+                test_env["TEST_RUNNER_RUWAC_FIXTURE_DEVELOPER_DIR"] = developer_dir
             if args.older_engine:
                 test_env["TEST_RUNNER_RUWAC_OLDER_ENGINE"] = str(args.older_engine)
             if args.previous_engine:
@@ -438,9 +445,18 @@ def verify(args, checkpoint):
         raise RuntimeError("Packaged application and engine version disagree.")
 
     python("protocol-receiver", "Tests/Fixtures/protocol.py", engine)
+    python("image-staging", "Tests/Fixtures/image_stage.py", engine)
     with tempfile.TemporaryDirectory(prefix="rwfocus-", dir="/private/tmp") as focus_fixture:
         python("terminal-focus", "Tests/Fixtures/client_focus.py", "--binary", engine, "--evidence", focus_fixture)
     python("terminal-pty", "NativeEngine/tests/macos-session.py", engine)
+    python("terminal-input-lifecycle", "Tests/Fixtures/terminal_input.py", engine)
+    python("terminal-nested-mouse", "Tests/Fixtures/nested_mouse.py", engine)
+    python("terminal-atomic-paste", "Tests/Fixtures/atomic_paste.py", engine)
+    python("engine-checkpoint-consistency", "Tests/Fixtures/checkpoint_consistency.py", engine)
+    python("terminal-multiplexer-commands", "Tests/Fixtures/multiplexer_commands.py", engine)
+    if args.previous_engine:
+        python("terminal-multiplexer-commands-previous", "Tests/Fixtures/multiplexer_commands.py",
+               engine, "--daemon-binary", args.previous_engine)
     python("terminal-styled-history", "Tests/Fixtures/styled_history.py", engine)
     if args.previous_engine:
         python("terminal-styled-history-previous", "Tests/Fixtures/styled_history.py",
@@ -500,14 +516,22 @@ def verify(args, checkpoint):
 
 
 @contextmanager
-def peer(command, ready, log, env):
+def peer(command, ready, log, env, *, startup_timeout=15, startup_phases=()):
     with log.open("wb") as stream:
         process = subprocess.Popen(command, env=env, stdout=stream, stderr=stream)
         try:
-            deadline = time.monotonic() + 15
+            deadline = time.monotonic() + startup_timeout
             while not ready.is_file():
                 if process.poll() is not None or time.monotonic() >= deadline:
-                    raise RuntimeError(f"Fixture unavailable. See {log.name}.")
+                    phase = ""
+                    if startup_phases:
+                        try:
+                            value = (ready.parent / "startup-stage").read_text()
+                        except (OSError, UnicodeError):
+                            value = ""
+                        if value in startup_phases:
+                            phase = f" during {value}"
+                    raise RuntimeError(f"Fixture unavailable{phase}. See {log.name}.")
                 time.sleep(0.05)
             yield
         finally:
