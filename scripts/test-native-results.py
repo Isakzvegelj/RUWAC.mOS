@@ -1,5 +1,6 @@
 """Exercise the mandatory Mac test gate with generated Xcode result records."""
 
+from base64 import b64decode
 from hashlib import sha256
 import json
 from pathlib import Path
@@ -100,6 +101,34 @@ class NativeResultsTests(unittest.TestCase):
                 require_passing_tests(matching_test_results(self.report(records + [repeated]), self.required))
 
 
+class NativeReceiptLogTests(unittest.TestCase):
+    def test_log_fragments_round_trip_exact_safe_receipt_bytes(self):
+        frames = run_path(str(Path(__file__).with_name("log-native-receipt.py")))["receipt_log_frames"]
+        commit = "a" * 40
+        receipt = {"schema": 1, "source_commit": commit, "executed_architecture": "x86_64", "status": "passed",
+                   "fixture": "generated sample " * 400}
+        raw = (json.dumps(receipt, indent=2) + "\n").encode()
+        header, *parts = frames(raw, commit, "x86_64")
+        self.assertEqual(header.split(), ["RUWAC_NATIVE_RECEIPT", sha256(raw).hexdigest(), str(len(raw)), str(len(parts))])
+        self.assertGreater(len(parts), 1)
+        fields = [part.split() for part in parts]
+        self.assertEqual([int(field[1]) for field in fields], list(range(1, len(parts) + 1)))
+        self.assertEqual(b64decode("".join(field[2] for field in fields), validate=True), raw)
+
+    def test_log_refuses_mismatched_unknown_or_private_receipts(self):
+        frames = run_path(str(Path(__file__).with_name("log-native-receipt.py")))["receipt_log_frames"]
+        commit = "a" * 40
+        receipt = {"schema": 1, "source_commit": commit, "executed_architecture": "arm64", "status": "failed"}
+        replacements = ({"source_commit": "b" * 40}, {"executed_architecture": "x86_64"}, {"status": "incomplete"},
+                        {"schema": True}, {"fixture": "/Users/" + "generated/private-path"})
+        for replacement in replacements:
+            with self.subTest(field=next(iter(replacement))), self.assertRaises(ValueError):
+                list(frames(json.dumps(receipt | replacement).encode(), commit, "arm64"))
+        encoded_path = json.dumps(receipt | replacements[-1]).replace("/", r"\u002f").encode()
+        with self.assertRaisesRegex(ValueError, "privacy"):
+            list(frames(encoded_path, commit, "arm64"))
+
+
 class NativeProvenanceTests(unittest.TestCase):
 
     def test_native_toolchain_records_the_full_build_identity(self):
@@ -141,7 +170,10 @@ class NativeProvenanceTests(unittest.TestCase):
             path.write_bytes(raw)
             actual = expected.copy()
             verify_replay(path, actual)
-            self.assertEqual(actual["reference_native_receipt_sha256"], sha256(raw).hexdigest())
+            digest = sha256(raw).hexdigest()
+            self.assertEqual(actual["reference_native_receipt_sha256"], digest)
+            verifier["write_receipt"](Path(temp), {"status": "passed"}, replay_reference=digest)
+            self.assertEqual(json.loads(path.read_bytes()), {"status": "passed", "reference_native_receipt_sha256": digest})
             for field in expected:
                 with self.subTest(field=field):
                     modified = {key: value for key, value in expected.items() if key != field}

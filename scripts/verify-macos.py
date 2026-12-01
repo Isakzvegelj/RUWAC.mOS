@@ -161,7 +161,9 @@ def record_app_test_results(result_bundle, checkpoint, *, show_failures=False):
     )
 
 
-def write_receipt(output, receipt):
+def write_receipt(output, receipt, *, replay_reference=None):
+    if replay_reference is not None:
+        receipt = {**receipt, "reference_native_receipt_sha256": replay_reference}
     pending = output / ".receipt.json.tmp"
     pending.write_text(json.dumps(receipt, indent=2) + "\n")
     pending.replace(output / "receipt.json")
@@ -493,7 +495,7 @@ def verify(args, checkpoint):
         receipt["fedora_gnome_rdp"] = {"server": "GNOME Remote Desktop in a disposable Fedora guest",
                                       "tested_worker_sha256": hash_file(tested_app / "Contents/Helpers/ruwac-macos-rdp"),
                                       "test": "movesLiveFedoraGNOMEDesktopAndReceivesAnotherFrame"}
-    write_receipt(output, receipt)
+    write_receipt(output, receipt, replay_reference=checkpoint.get("reference_native_receipt_sha256"))
     print("Verified committed source and development archive; wrote receipt.json", flush=True)
 
 
