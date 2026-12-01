@@ -74,11 +74,10 @@ if [[ "$mode" == --distribution ]]; then
   /usr/bin/ditto -x -k "$tmp/$archive" "$tmp/extracted"
   extracted="$tmp/extracted/RUWAC.app"
   check_distribution "$extracted"
-  /usr/bin/cmp "$app/Contents/Info.plist" "$extracted/Contents/Info.plist"
-  /usr/bin/cmp "$app/Contents/MacOS/RUWAC" "$extracted/Contents/MacOS/RUWAC"
-  for helper in "${helpers[@]}"; do
-    /usr/bin/cmp "$app/Contents/Helpers/$helper" "$extracted/Contents/Helpers/$helper"
-  done
+  if ! /usr/bin/diff -r "$app" "$extracted" >/dev/null; then
+    echo 'The extracted application differs from the verified bundle.' >&2
+    exit 1
+  fi
 fi
 (cd "$tmp" && /usr/bin/shasum -a 256 "$archive" > "$archive.sha256")
 mv "$tmp/$archive" "$tmp/$archive.sha256" "$output/"
