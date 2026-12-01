@@ -286,7 +286,7 @@
         "Tests/FileTransferPickerTests.swift",
         "NativeFiles/tests/loopback.py"
       ],
-      "acceptance": "Native file Open and Save sheets remain tied to the owning workspace. If AppKit cannot create an Open panel, report the failure and preserve the workspace."
+      "acceptance": "Native file Open and Save sheets remain tied to the owning workspace. If AppKit cannot create an Open panel, report the failure and preserve the workspace. Compare hosted Intel behavior on the default and alternate macOS builds using the full native suite."
     },
     {
       "id": "MAC-ACCESSIBILITY",

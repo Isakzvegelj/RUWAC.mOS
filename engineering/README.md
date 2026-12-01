@@ -22,6 +22,8 @@ The JSON receipt binds the Git commit and tree, source archive, exact upstream v
 
 GitHub checks are `Public source checks`, `macOS verification (arm64)`, `macOS verification (x86_64)`, and the separate `Dependency advisories` job. Required checks should protect `main` where repository settings permit. Keep the known dependency findings visible. Hosted runs use no private credentials or production hosts and upload only their verification receipts. Keep local raw diagnostics to the operator that owns the machine. When native tests fail, `--show-failures` reports crash stacks with function and binary names from a fresh report matched to the test binary's Mach-O UUID. Xcode's raw diagnostic export stays in the private evidence directory.
 
+A manual workflow run can select `macos-15-intel` using the `intel_runner` input. Use the same reviewed application and test source when comparing the Open panel on different macOS builds. Both jobs run the full native verification. The job log records the macOS build before installing build tools.
+
 ## Fedora Secret Service acceptance
 
 Use a disposable Fedora guest with a dedicated non-root account named `fixture`, a running systemd user D-Bus, host-key-pinned SSH exposed on a Mac loopback port, and the Fedora `libsecret` and `gnome-keyring` packages. Use an isolated guest without host folder or SSH agent sharing. Keep its private identity and pinned host key files outside the checkout. Ensure the guest user session persists between SSH invocations.

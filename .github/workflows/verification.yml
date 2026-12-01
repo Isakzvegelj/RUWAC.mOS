@@ -5,6 +5,14 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      intel_runner:
+        description: GitHub-hosted Intel macOS image
+        type: choice
+        default: macos-26-intel
+        options:
+          - macos-26-intel
+          - macos-15-intel
 
 permissions:
   contents: read
@@ -58,7 +66,7 @@ jobs:
             runner: macos-26-intel
             # Cold Intel builds reached Xcode tests at minute 36 in CI.
             timeout: 90
-    runs-on: ${{ matrix.runner }}
+    runs-on: ${{ matrix.architecture == 'x86_64' && inputs.intel_runner == 'macos-15-intel' && 'macos-15-intel' || matrix.runner }}
     timeout-minutes: ${{ matrix.timeout }}
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
@@ -68,6 +76,7 @@ jobs:
         env:
           HOMEBREW_NO_AUTO_UPDATE: 1
         run: |
+          sw_vers
           brew install xcodegen rsync
           printf '%s/bin\n' "$(brew --prefix rsync)" >> "$GITHUB_PATH"
           xcodebuild -downloadComponent MetalToolchain
