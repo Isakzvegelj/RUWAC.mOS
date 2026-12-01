@@ -1,0 +1,53 @@
+{
+  "crate": "async-dnssd",
+  "version": "0.5.1",
+  "source": "https://crates.io/crates/async-dnssd/0.5.1",
+  "repository": "https://github.com/stbuehler/rust-async-dnssd",
+  "commit": "42ce6ab34b7aef31f9201549337120b953ebb9ba",
+  "crate_sha256": "3d49ffe175ab45bbfd74b548313d9d7cdfff27161a94b007b52eeeb5f9aaa15e",
+  "license": "MIT",
+  "modified_files": [
+    "Cargo.toml",
+    "src/service/browse.rs",
+    "src/service/connection.rs",
+    "src/service/enumerate_domains.rs",
+    "src/service/query_record.rs",
+    "src/service/register.rs",
+    "src/service/resolve.rs",
+    "src/timeout_stream.rs"
+  ],
+  "patches": [
+    {
+      "path": "Cargo.toml",
+      "sha256": "edb376dd6ea22f5dc8fb31a9f13f818ddd52399b99d65005746ef178f1399c83"
+    },
+    {
+      "path": "src/service/browse.rs",
+      "sha256": "844cc5aba106c360f5befbe32055131923bcbe48cf19b8fc469572114b44f890"
+    },
+    {
+      "path": "src/service/connection.rs",
+      "sha256": "d8c12cdfa1ad9dd45060c4f0d3d387d74f652bd4393d039020ee2baf9516b53c"
+    },
+    {
+      "path": "src/service/enumerate_domains.rs",
+      "sha256": "59e94865def2e48e8ec2a10e17f17bf6901397beee36cafcf83b4dbe8ff653f3"
+    },
+    {
+      "path": "src/service/query_record.rs",
+      "sha256": "fc68f009913b4d4feed31e595121c2c447ca8d265977b83d39a6c6d39f6a1009"
+    },
+    {
+      "path": "src/service/register.rs",
+      "sha256": "e35b67f5f074d042a5240ec540748e7729a1fe4752b9ffe09f6c74e64d137cb4"
+    },
+    {
+      "path": "src/service/resolve.rs",
+      "sha256": "7c81ff4c911a08aa40810b233dafd168c3c699046db1e82df4f6e2540010c19f"
+    },
+    {
+      "path": "src/timeout_stream.rs",
+      "sha256": "48f52845450486bc090356bc8a83fe7a980bc6483f83e46c33ec8f4aa3a8a69f"
+    }
+  ]
+}

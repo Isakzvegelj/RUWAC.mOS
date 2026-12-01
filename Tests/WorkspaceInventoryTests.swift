@@ -1,6 +1,7 @@
 import AppKit
 import Darwin
 import Foundation
+import SwiftUI
 import Testing
 @testable import RUWAC
 
@@ -186,6 +187,78 @@ struct WorkspaceInventoryTests {
         #expect(owner.selected == files.id)
     }
 
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["RUWAC_DYNAMIC_RDP_FIXTURE"] != nil))
+    func startsDynamicRemoteDesktopAtItsAllocatedViewport() async throws {
+        let env = ProcessInfo.processInfo.environment
+        let fixture = URL(filePath: try #require(env["RUWAC_DYNAMIC_RDP_FIXTURE"]))
+        let ports = try JSONDecoder().decode(RDPFixturePorts.self, from: Data(contentsOf: fixture))
+        let port = try #require(ports.ports.first)
+        let preferences = URL(filePath: try #require(env["RUWAC_WINDOW_FIXTURE_PLIST"]))
+        let values = try PropertyListDecoder().decode([String: Data].self, from: Data(contentsOf: preferences))
+        let data = try #require(values["mac-machines-v1"])
+        var machine = try #require(JSONDecoder().decode([Machine].self, from: data).first)
+        var profile = machine.profile
+        let priorPort = try #require(profile.rdp.port)
+        let trust = try #require(profile.rdp.trust)
+        profile.rdp.port = port
+        profile.rdp.trust = trust.replacingOccurrences(of: "@\(priorPort):", with: "@\(port):")
+        profile.rdp.display = .dynamic
+        machine.details = profile
+        machine.groupCredentials = GroupCredentialRouting(sshAccount: nil,
+            rdpSource: .init(id: machine.id, settings: profile.rdp), sshIssue: nil, rdpIssue: nil)
+
+        func canvas(in view: NSView) -> RDPImageView? {
+            if let canvas = view as? RDPImageView { return canvas }
+            return view.subviews.lazy.compactMap { canvas(in: $0) }.first
+        }
+
+        let worker = RDPWorker()
+        var credentialReads = 0
+        let workspace = RemoteDesktopWorkspace(machine: machine, active: false, worker: worker, readServicePassword: { _, _ in
+            credentialReads += 1
+            return "generated-local-only"
+        }) { _ in
+            Issue.record("The fixture certificate should already be pinned.")
+        }
+        let bounds = NSRect(x: 0, y: 0, width: 802, height: 544)
+        let window = NSWindow(contentRect: bounds, styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        let hosting = NSHostingView(rootView: workspace)
+        window.contentView = hosting
+        window.setContentSize(bounds.size)
+        window.orderFront(nil)
+        defer { worker.close(); window.close() }
+
+        func startupValue<T>(_ stage: String, _ read: () -> T?) async -> T? {
+            do {
+                return try await waitUntil(read)
+            } catch {
+                let phases = ["ready", "connecting", "connected", "reconnecting", "display_change", "disconnected", "error"]
+                let phase = phases.contains(worker.phase) ? worker.phase : "other"
+                let certificateOffered = worker.certificate != nil
+                let mountedSize = RDPViewportSize(hosting.bounds.size)
+                let width = mountedSize?.width ?? 0
+                let height = mountedSize?.height ?? 0
+                let state = [
+                    "Hosting size \(width) × \(height).",
+                    "Credential reads \(credentialReads). Attempted \(worker.attemptedConnection).",
+                    "Phase \(phase). Certificate offered \(certificateOffered). Decoded updates \(worker.decodedUpdates).",
+                ].joined(separator: " ")
+                Issue.record("Dynamic RDP fixture did not reach \(stage). \(state)")
+                return nil
+            }
+        }
+
+        guard let image = await startupValue("the first decoded frame", { worker.frame }),
+              let allocated = await startupValue("the mounted canvas", {
+                  canvas(in: hosting).flatMap { RDPViewportSize($0.bounds.size) }
+              }) else { return }
+        #expect(credentialReads == 1)
+        #expect(allocated.width != 1_280)
+        #expect(image.width == allocated.width)
+        #expect(image.height == allocated.height)
+    }
+
     @Test(.enabled(if: ProcessInfo.processInfo.environment["RUWAC_WINDOW_FIXTURE_PLIST"] != nil))
     func opensSavedLayoutWithTheSameAuthenticatedRDPAndFilesViews() async throws {
         let env = ProcessInfo.processInfo.environment
@@ -345,11 +418,30 @@ struct WorkspaceInventoryTests {
         _ = try await waitUntil { FileManager.default.fileExists(atPath: engine.socket) ? true : nil }
 
         let id = try await engine.client.createSession(named: "Shared fixture", on: .local,
-                                                       arguments: ["/bin/sleep", "40"], sizePolicy: .controllerOwned)
+                                                       arguments: ["/bin/sh", "-c", "printf 'movable live terminal\\n'; exec /bin/sleep 90"],
+                                                       sizePolicy: .controllerOwned)
         let sessions = try await engine.client.sessions(on: .local)
         let session = try #require(sessions.first { $0.sessionID == id })
         let routes = try await engine.client.panes(in: session, on: .local)
         let route = try #require(routes.first)
+        struct ProcessIdentity: Decodable, Equatable {
+            let session: String
+            let window: String
+            let pane: String
+            let pid: Int
+            let paneEnded: Bool
+
+            enum CodingKeys: String, CodingKey {
+                case session, window, pane, pid
+                case paneEnded = "pane_ended"
+            }
+        }
+        func currentProcess() async throws -> ProcessIdentity {
+            try await engine.client.request("job.query", params: ["pane": route.pane.id], on: .local, socket: engine.socket)
+        }
+        let originalProcess = try await currentProcess()
+        #expect(originalProcess.session == id && originalProcess.window == route.window.id)
+        #expect(originalProcess.pane == route.pane.id && originalProcess.pid > 1 && !originalProcess.paneEnded)
         let arguments = try engine.client.terminalArguments(for: route, on: .local)
         let attach = engine.launch(arguments, sizingControl: true)
         let launch = TerminalLaunch(executable: attach.executable, arguments: [
@@ -366,7 +458,8 @@ struct WorkspaceInventoryTests {
         first.setContentSize(NSSize(width: 560, height: 385))
         second.setContentSize(NSSize(width: 510, height: 350))
         third.setContentSize(NSSize(width: 435, height: 295))
-        let controller = WorkspaceTab(title: "Controller", icon: "terminal", content: .terminal(launch), session: id)
+        let controller = WorkspaceTab(title: "Controller", icon: "terminal", content: .terminal(launch),
+                                      session: id, sessionSocket: engine.socket)
         source.adopt(controller)
         let menu = TerminalSizingControl()
         let viewing = TerminalSurface(launch: launch, sizingControl: menu)
@@ -421,6 +514,7 @@ struct WorkspaceInventoryTests {
         let newCols = controlling.view.getTerminal().cols
         let moved = try await waitForGrid(in: session, engine: engine) { $0.controllerPresent && $0.cols == newCols }
         #expect(controller.state.terminal(for: launch) === controlling)
+        #expect(try await currentProcess() == originalProcess)
 
         send("size takeover", to: viewing)
         try await waitForConfirmation("Replace the sizing controller")
@@ -451,8 +545,26 @@ struct WorkspaceInventoryTests {
 
         send("size claim", to: controlling)
         _ = try await waitForGrid(in: session, engine: engine) { $0.controllerPresent && $0.cols == newCols }
+        let checkpoint = try #require(destination.checkpoint)
+        let saved = try JSONDecoder().decode(SavedWorkspace.self, from: JSONEncoder().encode(checkpoint))
         controlling.close()
         _ = try await waitForGrid(in: session, engine: engine) { !$0.controllerPresent && $0.cols == newCols }
+
+        secondMount.unmount()
+        let reopened = WorkspaceInventory()
+        defer { reopened.closeConnections() }
+        reopened.apply(saved, machines: [], localEngine: engine)
+        let restored = try #require(reopened.tabs.first)
+        #expect(restored.state.session == id && restored.state.sessionSocket == engine.socket)
+        secondMount.mount(restored, owner: reopened.id, active: true)
+        guard case .terminal(let savedLaunch) = restored.content else { throw DesktopError.invalidReply }
+        restored.state.reopenSavedTerminal(savedLaunch)
+        let restoredLaunch = try await waitUntil { restored.state.daemonLaunch }
+        let restoredSurface = restored.state.terminal(for: restoredLaunch)
+        _ = try await waitUntil { screen(restoredSurface).contains("movable live terminal") ? true : nil }
+        #expect(try await currentProcess() == originalProcess)
+        let after = try await engine.client.panes(in: session, on: .local)
+        #expect(after.map(\.pane.id) == [originalProcess.pane])
     }
 
     private func waitForGrid(in session: DesktopSession, engine: LocalEngine,

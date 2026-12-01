@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import select
+import shutil
 import struct
 import subprocess
 import sys
@@ -41,6 +42,7 @@ class Worker:
     def __init__(self, executable, configuration):
         self.child = subprocess.Popen([executable], stdin=subprocess.PIPE, stdout=subprocess.PIPE, bufsize=0)
         self.buffer = bytearray()
+        self.transport_generation = 0
         self.send(0, json.dumps(configuration).encode())
 
     def __enter__(self):
@@ -93,7 +95,8 @@ class Worker:
             while time.monotonic() < deadline:
                 kind, value = self.next_packet(deadline)
                 if kind == 0:
-                    statuses.append((value.get("phase"), value.get("message")))
+                    self.transport_generation = value.get("transportGeneration", self.transport_generation)
+                    statuses.append((value.get("phase"), self.transport_generation, value.get("message")))
                 if predicate(kind, value):
                     return value
         except AssertionError as error:
@@ -108,6 +111,53 @@ def generated_png(red, green, blue):
     row = bytes([0]) + bytes([red, green, blue, 255]) * 32
     header = struct.pack(">IIBBBBB", 32, 32, 8, 6, 0, 0, 0)
     return bytes.fromhex("89504e470d0a1a0a") + chunk(b"IHDR", header) + chunk(b"IDAT", zlib.compress(row * 32)) + chunk(b"IEND", b"")
+
+
+def stop_server(server):
+    server.terminate()
+    try:
+        server.wait(timeout=3)
+    except subprocess.TimeoutExpired:
+        server.kill()
+        server.wait(timeout=3)
+
+
+def verify_reconnect(worker_executable, server_executable, certificate_root, config, token):
+    root = certificate_root / "reconnect"
+    root.mkdir(mode=0o700)
+    for name in ("cert.pem", "key.pem"):
+        shutil.copyfile(certificate_root / name, root / name)
+        (root / name).chmod(0o600)
+    env = {**os.environ, "RUWAC_FIXTURE_HONOR_CLIENT_SIZE": "1", "RUWAC_FIXTURE_ANIMATE_FRAMES": "1"}
+    server = subprocess.Popen([server_executable, str(root)], env=env, stdout=subprocess.DEVNULL)
+    try:
+        port = wait_for(lambda: read_json(root / "server-ready.json"))["ports"][0]
+        trust = token.replace(f"@{config['port']}:", f"@{port}:")
+        with Worker(worker_executable, {**config, "port": port, "trust": trust, "reconnect": True,
+                                       "clipboard": False}) as client:
+            client.expect(lambda kind, value: kind == 16 and struct.unpack_from(">HH", value) ==
+                          (config["width"], config["height"]))
+            size = (896, 560)
+            client.command(kind="resize", width=size[0], height=size[1], scale=100)
+            client.expect(lambda kind, value: kind == 16 and struct.unpack_from(">HH", value) == size)
+            for cycle in range(1, 4):
+                previous_generation = client.transport_generation
+                atomic_json(root / "server-0-request.json", {"seq": cycle, "action": "drop_transport"})
+                response = wait_for(lambda: (reply if (reply := read_json(root / "server-0-response.json"))
+                                             and reply["seq"] == cycle else None))
+                assert response["result"]["offered"], f"Could not drop fixture transport {cycle}"
+                client.expect(lambda kind, value: kind == 0 and value.get("phase") == "connected"
+                              and value["transportGeneration"] > previous_generation)
+                for frame_index in range(1, 4):
+                    frame = client.expect(lambda kind, value: kind == 16)
+                    dimensions = struct.unpack_from(">HH", frame)
+                    assert dimensions == size and len(frame) == 4 + 4 * size[0] * size[1], (
+                        cycle, frame_index, dimensions
+                    )
+        print("Verified the first decoded frames after three authenticated reconnects retain the resized desktop",
+              flush=True)
+    finally:
+        stop_server(server)
 
 
 def verify(worker_executable, server_executable):
@@ -206,13 +256,9 @@ def verify(worker_executable, server_executable):
                 client.command(kind="clipboard_receive")
                 client.expect(lambda kind, value: kind == 1 and value == b"explicit remote fixture")
                 print("Verified manual policy waits for explicit clipboard actions", flush=True)
+            verify_reconnect(worker_executable, server_executable, root, config, token)
         finally:
-            server.terminate()
-            try:
-                server.wait(timeout=3)
-            except subprocess.TimeoutExpired:
-                server.kill()
-                server.wait(timeout=3)
+            stop_server(server)
 
 
 if __name__ == "__main__":

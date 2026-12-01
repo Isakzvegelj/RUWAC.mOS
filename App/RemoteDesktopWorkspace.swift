@@ -3,6 +3,13 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 struct RemoteDesktopWorkspace: View {
+    private struct PendingConnection {
+        let id = UUID()
+        let settings: RDPPreferences
+        let useSavedCredentials: Bool
+        let savedProfile: Machine?
+    }
+
     @Environment(\.workspaceSelection) private var workspaceSelection
     @AppStorage(MachineLibraryStore.libraryKey) private var profiles = Data()
     @AppStorage(MachineLibraryStore.groupsKey) private var groups = Data()
@@ -12,6 +19,7 @@ struct RemoteDesktopWorkspace: View {
     let saveTrust: (String?) -> Void
 
     let worker: RDPWorker
+    private let readServicePassword: (Machine, RDPPreferences) throws -> String?
     @State private var settings: RDPPreferences
     @State private var password = ""
     @State private var remember = false
@@ -30,57 +38,54 @@ struct RemoteDesktopWorkspace: View {
     @State private var focusRequest = 0
     @State private var approveWhenFocused = false
     @State private var currentProfile: Machine?
+    @State private var viewport = RDPViewportStability()
+    @State private var pendingConnection: PendingConnection?
 
-    init(machine: Machine, active: Bool, autoConnect: Bool = true, worker: RDPWorker, saveTrust: @escaping (String?) -> Void) {
+    init(machine: Machine, active: Bool, autoConnect: Bool = true, worker: RDPWorker,
+         readServicePassword: @escaping (Machine, RDPPreferences) throws -> String? = RDPKeychain.servicePassword(for:settings:),
+         saveTrust: @escaping (String?) -> Void) {
         self.machine = machine
         self.active = active
         self.autoConnect = autoConnect
         self.worker = worker
+        self.readServicePassword = readServicePassword
         self.saveTrust = saveTrust
         _settings = State(initialValue: machine.profile.rdp)
     }
 
     var body: some View {
+        let connectionRequest = pendingConnection
         VStack(spacing: 0) {
             controls
             Divider()
-            if worker.isRunning {
-                ZStack {
-                    RDPCanvas(image: worker.frame, display: settings.display, selected: active,
-                              send: sendManual, focus: setFocus, resize: requestResize,
-                              selectionPaste: selectionPaste, focusRequest: focusRequest)
-                    if worker.frame == nil {
-                        ProgressView(worker.message.isEmpty ? "Connecting…" : worker.message)
-                            .padding(18).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
+            GeometryReader { geometry in
+                viewportContent(height: geometry.size.height)
+                    .frame(width: geometry.size.width, height: geometry.size.height)
+                    .onChange(of: RDPViewportSize(geometry.size), initial: true) { _, size in
+                        viewport.record(size, at: .now)
                     }
-                    if assistance != nil, worker.frame != nil {
-                        VStack(spacing: 12) {
-                            ProgressView("Signing in to GNOME…")
-                            Button("Cancel Sign-In") { stopAssistance() }
-                        }
-                        .padding(22).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10))
-                    }
-                }
-            } else {
-                GeometryReader { viewport in
-                    ScrollView { connectionForm.frame(minHeight: viewport.size.height) }
-                }
             }
         }
         .onAppear {
             refreshSelectionProfile()
             guard !initialized else { return }
             initialized = true
-            do {
-                if settings.assistsGNOMELogin {
-                    gnomePassword = try RDPKeychain.password(for: machine.id, settings: settings, gnome: true) ?? ""
-                }
-                if let saved = try RDPKeychain.servicePassword(for: machine, settings: settings) {
-                    password = saved
-                    remember = !usesSharedServicePassword
-                    if autoConnect, !worker.attemptedConnection { connect() }
-                }
-            } catch { issue = error.localizedDescription }
+            if autoConnect, !worker.attemptedConnection {
+                connect(usingSavedCredentials: true)
+            } else {
+                _ = loadInitialCredentials()
+            }
+        }
+        // Use the request that supplied the task ID. A cancelled nil-ID task
+        // can still run after onAppear has installed the first request.
+        .task(id: connectionRequest?.id) {
+            guard let connectionRequest else { return }
+            await connectWhenSized(connectionRequest)
+        }
+        .onChange(of: settings) { _, current in
+            if let pendingConnection, pendingConnection.settings != current {
+                self.pendingConnection = nil
+            }
         }
         .onChange(of: worker.certificate) { _, review in pendingReview = review }
         .onChange(of: worker.incomingClipboard) { _, item in
@@ -94,8 +99,16 @@ struct RemoteDesktopWorkspace: View {
             updateSelectionRelay()
         }
         .onChange(of: workspaceSelection?.revision) { _, _ in updateSelectionRelay() }
-        .onChange(of: profiles) { _, _ in refreshSelectionProfile(); updateSelectionRelay() }
-        .onChange(of: groups) { _, _ in refreshSelectionProfile(); updateSelectionRelay() }
+        .onChange(of: profiles) { _, _ in
+            cancelIfSavedProfileChanged()
+            refreshSelectionProfile()
+            updateSelectionRelay()
+        }
+        .onChange(of: groups) { _, _ in
+            cancelIfSavedProfileChanged()
+            refreshSelectionProfile()
+            updateSelectionRelay()
+        }
         .onChange(of: settings.username) { _, _ in
             if machine.groupCredentials?.rdpSource != nil {
                 password = ""
@@ -103,7 +116,11 @@ struct RemoteDesktopWorkspace: View {
             }
         }
         .onChange(of: worker.phase) { _, _ in updateSelectionRelay() }
-        .onDisappear { worker.selectionRelay.stop() }
+        .onDisappear {
+            pendingConnection = nil
+            viewport.record(nil, at: .now)
+            worker.selectionRelay.stop()
+        }
         .onReceive(Timer.publish(every: 0.15, on: .main, in: .common).autoconnect()) { _ in
             if assistance == nil { sendClipboard() }
             advanceAssistance()
@@ -127,7 +144,8 @@ struct RemoteDesktopWorkspace: View {
     private var controls: some View {
         HStack {
             Label(machine.name, systemImage: "display").font(.headline).lineLimit(1)
-            let status = worker.isRunning ? assistanceStatus ?? worker.message : worker.message
+            let connectionStatus = worker.isRunning ? assistanceStatus ?? worker.message : worker.message
+            let status = pendingConnection == nil ? connectionStatus : "Waiting for workspace size…"
             if !status.isEmpty {
                 Text(status).foregroundStyle(.secondary).lineLimit(1).help(status)
             }
@@ -166,10 +184,37 @@ struct RemoteDesktopWorkspace: View {
                         }
                     }
                 }.fixedSize()
+            } else if pendingConnection != nil {
+                Button("Cancel Connection") { pendingConnection = nil }
             }
         }
         .padding(10)
         .background(.bar)
+    }
+
+    private func viewportContent(height: CGFloat) -> some View {
+        ZStack {
+            if worker.isRunning {
+                RDPCanvas(image: worker.frame, display: settings.display, selected: active,
+                          send: sendManual, focus: setFocus, resize: requestResize,
+                          selectionPaste: selectionPaste, focusRequest: focusRequest)
+                if worker.frame == nil {
+                    ProgressView(worker.message.isEmpty ? "Connecting…" : worker.message)
+                        .padding(18).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
+                }
+                if assistance != nil, worker.frame != nil {
+                    VStack(spacing: 12) {
+                        ProgressView("Signing in to GNOME…")
+                        Button("Cancel Sign-In") { stopAssistance() }
+                    }
+                    .padding(22).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10))
+                }
+            } else {
+                ScrollView { connectionForm.frame(minHeight: height) }
+                    .disabled(pendingConnection != nil)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private var connectionForm: some View {
@@ -238,7 +283,67 @@ struct RemoteDesktopWorkspace: View {
         RDPKeychain.usesGroupServicePassword(for: machine, settings: settings)
     }
 
-    private func connect() {
+    private func loadInitialCredentials() -> Bool {
+        do {
+            if settings.assistsGNOMELogin {
+                gnomePassword = try RDPKeychain.password(for: machine.id, settings: settings, gnome: true) ?? ""
+            }
+            if let saved = try readServicePassword(machine, settings) {
+                password = saved
+                remember = !usesSharedServicePassword
+                return true
+            }
+        } catch { issue = error.localizedDescription }
+        return false
+    }
+
+    private func connect(usingSavedCredentials: Bool = false) {
+        issue = nil
+        if settings.display == .dynamic {
+            pendingConnection = PendingConnection(settings: settings, useSavedCredentials: usingSavedCredentials,
+                                                  savedProfile: savedProfile)
+        } else if !usingSavedCredentials || loadInitialCredentials() {
+            startConnection()
+        }
+    }
+
+    private var savedProfile: Machine? {
+        MachineLibraryStore().effectiveMachines().first { $0.id == machine.id }
+    }
+
+    private func cancelIfSavedProfileChanged() {
+        guard let original = pendingConnection?.savedProfile else { return }
+        let current = savedProfile
+        if current?.profile.rdp != original.profile.rdp
+            || current?.groupCredentials?.rdpSource != original.groupCredentials?.rdpSource
+            || current?.groupCredentials?.rdpIssue != original.groupCredentials?.rdpIssue {
+            pendingConnection = nil
+        }
+    }
+
+    @MainActor private func connectWhenSized(_ request: PendingConnection) async {
+        let deadline = ContinuousClock.now + .seconds(15)
+        while !Task.isCancelled, pendingConnection?.id == request.id, settings == request.settings, !worker.isRunning {
+            let now = ContinuousClock.now
+            if now >= deadline {
+                pendingConnection = nil
+                issue = "The workspace size is unavailable. Reconnect to try again."
+                return
+            }
+            if let size = viewport.settled(at: now) {
+                pendingConnection = nil
+                if !request.useSavedCredentials || loadInitialCredentials() {
+                    startConnection(viewport: size)
+                }
+                return
+            }
+            do { try await Task.sleep(for: .milliseconds(25)) }
+            catch { return }
+        }
+        if !Task.isCancelled, pendingConnection?.id == request.id { pendingConnection = nil }
+    }
+
+    private func startConnection(viewport: RDPViewportSize? = nil) {
         issue = nil
         assistance = nil
         assistanceStatus = nil
@@ -256,11 +361,15 @@ struct RemoteDesktopWorkspace: View {
                     try RDPKeychain.save(gnomePassword, for: machine.id, settings: settings, gnome: true)
                 }
             }
-            try worker.start(settings: settings, password: password)
+            if let viewport {
+                try worker.start(settings: settings, password: password, width: viewport.width, height: viewport.height)
+            } else {
+                try worker.start(settings: settings, password: password)
+            }
             if settings.assistsGNOMELogin, settings.gnomeUsername?.isEmpty == false, !gnomePassword.isEmpty {
                 assistance = GNOMESignIn(initialHandover: worker.handovers)
             }
-            if settings.fullscreen, NSApp.keyWindow?.styleMask.contains(.fullScreen) == false {
+            if settings.fullscreen, (viewport == nil || active), NSApp.keyWindow?.styleMask.contains(.fullScreen) == false {
                 NSApp.keyWindow?.toggleFullScreen(nil)
             }
         } catch { issue = error.localizedDescription }
