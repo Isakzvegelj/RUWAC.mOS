@@ -20,6 +20,7 @@
     }
   },
   "adaptations": {
+    "NativeEngine/crates/ruwac-term/src/lib.rs": "Adopt primary adjacent render palette reuse from 3775675b938ea93788ceb74885f26ebf2986ed47. Verify exact compact indices, combining text and styles against the plain render and restored checkpoint.",
     "scripts/privacy-check.py": "Normalize the repository path before comparing the location of an owner-only policy on macOS.",
     "scripts/test-privacy-check.py": "Unchanged primary synthetic privacy tests.",
     "scripts/gitleaks.toml": "Unchanged primary scanner configuration.",
