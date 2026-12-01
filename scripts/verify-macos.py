@@ -67,6 +67,19 @@ def native_toolchain():
     return observed
 
 
+def verify_replay_environment(path, observed):
+    raw = path.read_bytes()
+    observed["reference_native_receipt_sha256"] = hashlib.sha256(raw).hexdigest()
+    reference = json.loads(raw)
+    if not isinstance(reference, dict) or reference.get("schema") != 1:
+        raise ValueError("The reference native receipt has an unsupported schema.")
+    fields = ("source_commit", "source_tree", "source_archive_sha256", "driver_sha256",
+              "executed_architecture", "macos_build", "xcode", "rust")
+    for field in fields:
+        if field not in reference or reference[field] != observed[field]:
+            raise RuntimeError(f"The native replay environment differs for {field}.")
+
+
 def verification_driver(source):
     digests = {}
     for filename in ("scripts/verify-macos.py", "scripts/xctest_crash.py"):
@@ -232,6 +245,8 @@ def verify(args, checkpoint):
 
     toolchain = native_toolchain()
     checkpoint.update(toolchain)
+    if args.replay_environment:
+        verify_replay_environment(args.replay_environment, checkpoint)
     write_receipt(output, checkpoint)
 
     # The standard macOS user temp path can exceed sockaddr_un.sun_path.
@@ -562,6 +577,8 @@ if __name__ == "__main__":
     parser.add_argument("--show-failures", action="store_true",
                         help="Print a short failing check log in controlled CI environments.")
     parser.add_argument("--expect-arch", choices=["arm64", "x86_64"])
+    parser.add_argument("--replay-environment", type=Path, metavar="RECEIPT",
+                        help="Require the exact source, executing architecture and build tools in a native receipt.")
     parser.add_argument("--swift-packages", type=lambda value: Path(value).resolve())
     parser.add_argument("--older-engine", type=lambda value: Path(value).resolve())
     parser.add_argument("--previous-engine", type=lambda value: Path(value).resolve())

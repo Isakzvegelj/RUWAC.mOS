@@ -1,5 +1,7 @@
 """Exercise the mandatory Mac test gate with generated Xcode result records."""
 
+from hashlib import sha256
+import json
 from pathlib import Path
 from runpy import run_path
 from tempfile import TemporaryDirectory
@@ -120,6 +122,41 @@ class NativeProvenanceTests(unittest.TestCase):
                     with self.assertRaisesRegex(RuntimeError, "build identity"):
                         observe()
                     commands[command] = version
+
+    def test_replay_checks_each_source_and_native_environment_field(self):
+        verify_replay = verifier["verify_replay_environment"]
+        expected = {
+            "schema": 1,
+            "source_commit": "a" * 40,
+            "source_tree": "b" * 40,
+            "source_archive_sha256": "e" * 64,
+            "driver_sha256": {"scripts/verify-macos.py": "f" * 64},
+            "executed_architecture": "x86_64",
+            "macos_build": "24G830",
+            "xcode": "Xcode 26.3\nBuild version 17C529",
+            "rust": "rustc 1.100.1 (generated)",
+        }
+        with TemporaryDirectory() as temp:
+            path = Path(temp, "receipt.json")
+            raw = json.dumps(expected).encode()
+            path.write_bytes(raw)
+            actual = expected.copy()
+            verify_replay(path, actual)
+            self.assertEqual(actual["reference_native_receipt_sha256"], sha256(raw).hexdigest())
+            for field in expected:
+                with self.subTest(field=field):
+                    modified = {key: value for key, value in expected.items() if key != field}
+                    path.write_text(json.dumps(modified))
+                    if field == "schema":
+                        with self.assertRaisesRegex(ValueError, "schema"):
+                            verify_replay(path, actual)
+                    else:
+                        with self.assertRaisesRegex(RuntimeError, field):
+                            verify_replay(path, actual)
+            path.write_bytes(raw)
+            for field in ("executed_architecture", "macos_build", "xcode", "rust"):
+                with self.subTest(mismatch=field), self.assertRaisesRegex(RuntimeError, field):
+                    verify_replay(path, actual | {field: "different fixture value"})
 
     def test_driver_requires_the_committed_verifier_and_its_diagnostics_module(self):
         driver = verifier["verification_driver"]
