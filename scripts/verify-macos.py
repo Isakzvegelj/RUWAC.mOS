@@ -81,6 +81,7 @@ def required_app_tests(args):
         "WorkspaceInventoryTests/opensSavedLayoutWithTheSameAuthenticatedRDPAndFilesViews",
         "SSHKeyAuthorizationTests/authorizesOnlyTheReviewedKeyThroughRealOpenSSH",
         "DraftImageTests/attachesToLocalSSHAndNestedDraftsThroughTheGuardedRoutes",
+        "PreviewTunnelTests/cancelledAttemptLeavesTheReplacementLoopbackTunnelUsable",
         "PrimaryRelayTests/deliversOnlyTheConfirmedMousePairToTheAuthenticatedRDPServer",
         "WorkspaceInventoryTests/reparentsAnAttachedTerminalWithoutRestartingItsProcess",
         "WorkspaceInventoryTests/movesASizingControllerWithoutChangingItsAttachedClient",

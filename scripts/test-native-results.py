@@ -35,14 +35,18 @@ class NativeResultsTests(unittest.TestCase):
         self.assertTrue(all(row["result"] == "Passed" and row["identifier"].startswith("RUWACMacTests/")
                             for row in passed.values()))
 
-    def test_draft_delivery_is_required_without_optional_endpoints(self):
+    def test_hosted_local_routes_are_required_without_optional_endpoints(self):
         args = SimpleNamespace(older_engine=None, previous_engine=None, fedora_secret_service=None, fedora_gnome_rdp=None)
         names = required_app_tests(args)
-        draft_route = "DraftImageTests/attachesToLocalSSHAndNestedDraftsThroughTheGuardedRoutes"
-        self.assertIn(draft_route, names)
-        rows = [case for case in self.records() if draft_route not in case["nodeIdentifier"]]
-        with self.assertRaisesRegex(RuntimeError, draft_route):
-            require_passing_tests(matching_test_results(self.report(rows), names))
+        for route in (
+            "DraftImageTests/attachesToLocalSSHAndNestedDraftsThroughTheGuardedRoutes",
+            "PreviewTunnelTests/cancelledAttemptLeavesTheReplacementLoopbackTunnelUsable",
+        ):
+            with self.subTest(route=route):
+                self.assertIn(route, names)
+                rows = [item for item in self.records() if route not in item["nodeIdentifier"]]
+                with self.assertRaisesRegex(RuntimeError, route):
+                    require_passing_tests(matching_test_results(self.report(rows), names))
 
     def test_refuses_missing_or_nonpassing_required_results(self):
         name = self.required[0]
