@@ -1,0 +1,75 @@
+name: Separate-account protocol diagnostic
+
+on:
+  push:
+    branches: [readiness/protocol-peer-probe]
+
+permissions:
+  contents: read
+
+jobs:
+  peer:
+    name: Verify the second account on ${{ matrix.runner }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, macos-15-intel]
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+      - name: Build the reviewed engine with its lockfile
+        run: |
+          test "$(uname -m)" = x86_64
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD:NativeEngine)" = 33688335562b6c42e15ae08211db7d5bd836e34c
+          rustup toolchain install 1.100.1 --profile minimal
+          export CARGO_TARGET_DIR="$RUNNER_TEMP/engine"
+          cargo +1.100.1 build --locked --release --manifest-path NativeEngine/Cargo.toml -p ruwac-cli
+      - name: Verify filesystem refusal, daemon peer refusal and owner health
+        run: |
+          cli="$RUNNER_TEMP/engine/release/ruwac"
+          python3 -B Tests/Fixtures/protocol.py "$cli" --separate-account | tee "$RUNNER_TEMP/protocol.log"
+          python3 -B - <<'PY'
+          from hashlib import sha256
+          import json
+          import os
+          from pathlib import Path
+          import platform
+          import subprocess as sp
+
+          root = Path(os.environ["RUNNER_TEMP"])
+          log = (root / "protocol.log").read_bytes()
+          line = b"C07 the separate account is refused by both the private directory and the daemon peer UID check"
+          assert log.splitlines().count(line) == 1
+          assert log.splitlines()[-1].startswith(b"C10 daemon exits and removes its listener")
+          files = ("Tests/Fixtures/protocol.py", "Tests/Fixtures/protocol_peer.py", "NativeEngine/Cargo.lock",
+                   ".github/workflows/protocol-peer-probe.yml")
+          def read(*command):
+              return sp.check_output(command, text=True).strip()
+          receipt = {
+              "source_commit": read("git", "rev-parse", "HEAD"),
+              "source_tree": read("git", "rev-parse", "HEAD^{tree}"),
+              "source_archive_sha256": sha256(sp.check_output(["git", "archive", "HEAD"])).hexdigest(),
+              "engine_tree": read("git", "rev-parse", "HEAD:NativeEngine"),
+              "engine_sha256": sha256((root / "engine/release/ruwac").read_bytes()).hexdigest(),
+              "inputs_sha256": {name: sha256(Path(name).read_bytes()).hexdigest() for name in files},
+              "log_sha256": sha256(log).hexdigest(),
+              "arch": platform.machine(),
+              "os": platform.system(),
+              "os_build": read("sw_vers", "-buildVersion") if platform.system() == "Darwin" else platform.release(),
+              "rustc": read("rustc", "+1.100.1", "--version"),
+              "filesystem_refusal": True,
+              "transport_connected_then_peer_refusal": True,
+              "same_owner_daemon_healthy_after_refusal": True,
+          }
+          (root / "protocol-peer.json").write_text(json.dumps(receipt, indent=2) + "\n")
+          PY
+      - name: Upload the exact-source result
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: protocol-peer-${{ matrix.runner }}
+          path: ${{ runner.temp }}/protocol-peer.json
+          if-no-files-found: error
