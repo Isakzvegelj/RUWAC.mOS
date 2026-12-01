@@ -292,6 +292,12 @@ struct QueuedCommand {
     command: Command,
     _permit: QueuePermit,
     created: std::time::Instant,
+    connection_attempt: u64,
+}
+impl QueuedCommand {
+    fn stale(&self, connection_attempt: u64, generation: u64) -> bool {
+        self.connection_attempt != connection_attempt || self.command.stale(generation)
+    }
 }
 impl Command {
     fn bytes(&self) -> usize {
@@ -308,7 +314,11 @@ impl Command {
     }
 }
 impl QueueBudget {
-    fn reserve(budget: &Arc<Mutex<Self>>, command: Command) -> Result<QueuedCommand, String> {
+    fn reserve(
+        budget: &Arc<Mutex<Self>>,
+        command: Command,
+        connection_attempt: u64,
+    ) -> Result<QueuedCommand, String> {
         let bytes = command.bytes().saturating_add(128);
         let input = matches!(command, Command::Input(..));
         let mut b = budget.lock().unwrap();
@@ -330,6 +340,7 @@ impl QueueBudget {
                 bytes,
             },
             created: std::time::Instant::now(),
+            connection_attempt,
         })
     }
 }
@@ -429,11 +440,12 @@ impl Connection {
     /// Queue a command in order. A full session queue (slow network, busy
     /// decoder) defers it instead of failing; only a closed session fails.
     fn queue(&self, c: Command) -> Result<(), String> {
+        let connection_attempt = self.state.lock().unwrap().connection_attempt;
         if self.flush() {
             self.close();
             return Err("RDP queued input expired; reconnect".into());
         }
-        let c = QueueBudget::reserve(&self.budget, c)?;
+        let c = QueueBudget::reserve(&self.budget, c, connection_attempt)?;
         let mut backlog = self.backlog.borrow_mut();
         if backlog.is_empty() {
             match self.tx.try_send(c) {
@@ -456,10 +468,13 @@ impl Connection {
     }
     /// Absolute oldest-command age; partial/trickle progress never renews it.
     fn flush(&self) -> bool {
-        let generation = self.state.lock().unwrap().generation;
+        let (connection_attempt, generation) = {
+            let state = self.state.lock().unwrap();
+            (state.connection_attempt, state.generation)
+        };
         let mut backlog = self.backlog.borrow_mut();
         while let Some(c) = backlog.pop_front() {
-            if c.command.stale(generation) {
+            if c.stale(connection_attempt, generation) {
                 continue;
             }
             if c.created.elapsed() > Duration::from_secs(30) {
@@ -1001,6 +1016,8 @@ async fn run_session(
     state.lock().unwrap().status = Some("Connected".into());
     let (mut reader, mut writer) = ironrdp_tokio::split_tokio_framed(framed);
     let mut requested_desktop_scale = INITIAL_DESKTOP_SCALE;
+    // Reactivating the display advances its generation on this same transport.
+    let connection_attempt = state.lock().unwrap().connection_attempt;
     // Input queued during authentication belongs to the previous transport (or
     // an unready channel). Discard it before processing this connection's PDUs.
     // Fresh clipboard initialization is driven by the new channel callbacks.
@@ -1022,8 +1039,9 @@ async fn run_session(
                     match input.try_recv() {
                         Ok(QueuedCommand {
                             command: Command::Release(events),
+                            connection_attempt: queued_attempt,
                             ..
-                        }) => {
+                        }) if queued_attempt == connection_attempt => {
                             if let Ok(outputs) = active.process_fastpath_input(&mut image, &events)
                             {
                                 for output in outputs {
@@ -1050,8 +1068,8 @@ async fn run_session(
                 }
             }if Some(ctx.channel_id)==clip_channel{fragments.check(ctx.user_data)?;}if Some(ctx.channel_id)==dvc_channel{display_fragments.check(ctx.user_data)?;}}}active.process(&mut image,action,&bytes).map_err(|e|crate::gfx::decoder_location(&e))?},
          command=input.recv()=>{let Some(queued)=command else{return Ok(());};
+            if queued.stale(connection_attempt, state.lock().unwrap().generation) { continue; }
             if queued.created.elapsed()>Duration::from_secs(30) { return Err("RDP queued command expired".into()); }
-            if queued.command.stale(state.lock().unwrap().generation) { continue; }
             let QueuedCommand { command, _permit, .. }=queued;
             match command {
             Command::Resize(w, h, scale) => {
@@ -1236,6 +1254,93 @@ fn read_certificate_authority(path: &str) -> Result<Vec<u8>, String> {
         return Err("RDP CA file is empty or too large".into());
     }
     Ok(bytes)
+}
+
+#[cfg(test)]
+mod queue_tests {
+    use super::*;
+
+    fn connection() -> (Connection, tokio::sync::mpsc::Receiver<QueuedCommand>) {
+        let (tx, rx) = tokio::sync::mpsc::channel(128);
+        let connection = Connection {
+            tx,
+            stop: Arc::default(),
+            recovery: Arc::default(),
+            finished: Arc::default(),
+            state: Arc::new(Mutex::new(State {
+                connection_attempt: 1,
+                generation: 1,
+                ..State::default()
+            })),
+            backlog: RefCell::default(),
+            budget: Arc::default(),
+            input_epoch: Arc::default(),
+        };
+        (connection, rx)
+    }
+
+    #[test]
+    fn reconnect_discards_old_transport_commands_and_releases_their_budget() {
+        let (connection, mut receiver) = connection();
+        for _ in 0..128 {
+            connection.queue(Command::Reply(None)).unwrap();
+        }
+        connection.queue(Command::Reply(Some(vec![0; 65536]))).unwrap();
+        connection.queue(Command::Resize(800, 600, 100)).unwrap();
+        connection.queue(Command::Release(vec![])).unwrap();
+        assert_eq!(connection.backlog.borrow().len(), 3);
+
+        connection.state.lock().unwrap().generation += 1;
+        assert!(!connection.flush());
+        assert_eq!(connection.backlog.borrow().len(), 3);
+        assert!(
+            connection
+                .backlog
+                .borrow()
+                .iter()
+                .all(|queued| !queued.stale(1, 2))
+        );
+
+        // Even an expired old command cannot trigger the timeout on a new
+        // transport. Exercise both the deferred queue and the live channel.
+        connection.backlog.borrow_mut().front_mut().unwrap().created -= Duration::from_secs(31);
+        {
+            let mut state = connection.state.lock().unwrap();
+            state.connection_attempt += 1;
+            state.generation += 1;
+        }
+        assert!(!connection.flush());
+        assert!(connection.backlog.borrow().is_empty());
+        for _ in 0..128 {
+            assert!(receiver.try_recv().unwrap().stale(2, 3));
+        }
+        assert!(receiver.try_recv().is_err());
+        {
+            let budget = connection.budget.lock().unwrap();
+            assert_eq!((budget.count, budget.bytes), (0, 0));
+        }
+
+        connection.queue(Command::Resize(1024, 768, 100)).unwrap();
+        let fresh = receiver.try_recv().unwrap();
+        assert!(!fresh.stale(2, 3));
+        assert!(matches!(fresh.command, Command::Resize(1024, 768, 100)));
+    }
+
+    #[test]
+    fn keyboard_generation_and_input_epoch_still_invalidate_ordinary_input() {
+        let (connection, mut receiver) = connection();
+        connection
+            .send(vec![FastPathInputEvent::KeyboardEvent(
+                KeyboardFlags::empty(),
+                0x1e,
+            )])
+            .unwrap();
+        let key = receiver.try_recv().unwrap();
+        assert!(!key.stale(1, 1));
+        assert!(key.stale(1, 2));
+        connection.invalidate_input();
+        assert!(key.stale(1, 1));
+    }
 }
 
 #[path = "wire.rs"]

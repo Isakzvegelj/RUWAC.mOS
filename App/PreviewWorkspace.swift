@@ -64,11 +64,17 @@ struct PreviewWorkspace: View {
 }
 
 @MainActor
-private final class PreviewTunnel {
+final class PreviewTunnel {
+    private let command: any DesktopCommand
     private var process: Process?
     private var directory: URL?
 
+    init(command: any DesktopCommand = SSHCommand(timeout: 2)) {
+        self.command = command
+    }
+
     func connect(to machine: Machine, port: Int) async throws -> URL {
+        try Task.checkCancellation()
         close()
         guard (1...65_535).contains(port), !machine.isExample else { throw DesktopError.invalidTarget }
         let root = URL(filePath: "/tmp/ruwac-preview-\(UUID().uuidString.prefix(12))", directoryHint: .isDirectory)
@@ -91,16 +97,18 @@ private final class PreviewTunnel {
             try ssh.run()
             process = ssh
             let deadline = ProcessInfo.processInfo.systemUptime + 10
-            let runner = SSHCommand(timeout: 2)
             let client = ["-F", "/dev/null", "-S", control]
             while ssh.isRunning && ProcessInfo.processInfo.systemUptime < deadline {
                 try Task.checkCancellation()
                 if FileManager.default.fileExists(atPath: control),
-                   (try? await runner.run(client + ["-O", "check", "--", machine.host], input: nil)) != nil {
+                   (try? await command.run(client + ["-O", "check", "--", machine.host], input: nil)) != nil {
+                    try Task.checkCancellation()
+                    guard directory == root else { throw CancellationError() }
                     let local = try Self.availablePort()
-                    _ = try await runner.run(client + ["-o", "ExitOnForwardFailure=yes", "-O", "forward",
+                    _ = try await command.run(client + ["-o", "ExitOnForwardFailure=yes", "-O", "forward",
                         "-L", "127.0.0.1:\(local):127.0.0.1:\(port)", "--", machine.host], input: nil)
                     try Task.checkCancellation()
+                    guard directory == root else { throw CancellationError() }
                     guard let url = URL(string: "http://127.0.0.1:\(local)/") else { throw DesktopError.invalidTarget }
                     return url
                 }
@@ -108,7 +116,7 @@ private final class PreviewTunnel {
             }
             throw DesktopError.failed("Could not start the SSH tunnel. Check the machine’s host key, SSH credentials, and forwarding policy.")
         } catch {
-            close()
+            if directory == root { close() }
             throw error
         }
     }
