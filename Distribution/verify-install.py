@@ -36,6 +36,11 @@ def digest(stream):
     return checksum.hexdigest()
 
 
+def file_digest(path):
+    with path.open("rb") as stream:
+        return digest(stream)
+
+
 def require(condition, message):
     if not condition:
         raise ValueError(message)
@@ -164,8 +169,7 @@ def check_installed_cli(app, expected_sha, port, architecture, run):
     observed_version = run("/usr/bin/arch", f"-{architecture}", helper, "--version")
     require(observed_version == f"RUWAC {port.split('m')[0]}",
             "The installed CLI reports a different Fedora product version.")
-    with helper.open("rb") as stream:
-        require(digest(stream) == expected_sha, "Installed CLI bytes differ from the qualified archive.")
+    require(file_digest(helper) == expected_sha, "Installed CLI bytes differ from the qualified archive.")
     return {"architecture": architecture, "version": observed_version, "sha256": expected_sha}
 
 
@@ -280,6 +284,75 @@ def qualify(brew, output, previous_zip, candidate_zip, version, previous, candid
         require(not installed() and not app.exists(), "Homebrew install state remains after cleanup.")
 
 
+def compare_install_receipts(arm64, intel, commit, archive_sha):
+    require(re.fullmatch(r"[a-f0-9]{40}", commit) and re.fullmatch(r"[a-f0-9]{64}", archive_sha),
+            "Supply the approved commit and ZIP SHA-256.")
+    expected_driver = file_digest(Path(__file__))
+    records = []
+    summary = {}
+    teams = set()
+    for path, architecture in ((arm64, "arm64"), (intel, "x86_64")):
+        data = path.read_bytes()
+        record = json.loads(data)
+        require(record["architecture"] == architecture and record["result"] == "passed" and
+                record["mode"] == "homebrew", f"Expected a passing native {architecture} Homebrew rehearsal.")
+        require(record["source_commit_from_signing_record"] == commit and record["release_ref"]["commit"] == commit,
+                f"{architecture} source commit differs from the approved release.")
+        require(record["verifier_sha256"] == expected_driver,
+                f"{architecture} used a different install verifier.")
+        log_sha = file_digest(path.with_name("install.log"))
+        require(record["install_log_sha256"] == log_sha, f"{architecture} install log digest differs.")
+        candidate, previous = record["candidate_archive"], record["previous_archive"]
+        port = record["port_version"]
+        require(candidate["archive_sha256"] == archive_sha and previous["archive_sha256"] == PUBLISHED_SHA,
+                f"{architecture} archive digests differ from the approved ZIPs.")
+        require(record["release_ref"]["tag"] == f"v{port}" and candidate["version"] == native_version(port) and
+                previous["version"] == PUBLISHED_VERSION and
+                candidate["build"] > record["previous_release_build"] >= previous["build"],
+                f"{architecture} release identity differs from the approved build.")
+        for stage, archive in (("fresh_install", candidate), ("previous_install", previous),
+                               ("upgrade", candidate), ("rollback", previous)):
+            outcome = record[stage]
+            require(outcome["result"] == "passed" and outcome["build"] == archive["build"],
+                    f"{architecture} {stage} did not verify the expected build.")
+            teams.add(outcome["team"])
+        require({PLIST, MAIN, *HELPERS} <= candidate["bundle_files"].keys() and
+                {PLIST, MAIN} <= previous["bundle_files"].keys(), f"{architecture} bundle manifests are incomplete.")
+        expected_cli = {"architecture": architecture, "version": f"RUWAC {port.split('m')[0]}",
+                        "sha256": candidate["bundle_files"][ENGINE]}
+        require(all(record[stage]["native_cli"] == expected_cli for stage in ("fresh_install", "upgrade")),
+                f"{architecture} installed CLI evidence differs from the approved ZIP.")
+        require(record["macos"] and record["macos_build"], f"{architecture} macOS identity is missing.")
+        summary[architecture] = {"macos": record["macos"], "macos_build": record["macos_build"],
+                                 "receipt_sha256": hashlib.sha256(data).hexdigest(), "install_log_sha256": log_sha}
+        records.append(record)
+
+    require(all(records[0][field] == records[1][field] for field in
+                ("candidate_archive", "previous_archive", "port_version", "previous_release_build")),
+            "Native rehearsals disagree on the archive manifest or release identity.")
+    require(len(teams) == 1 and re.fullmatch(r"[A-Z0-9]{10}", next(iter(teams))),
+            "Native rehearsals disagree on the Developer ID team.")
+    return {"result": "passed", "source_commit": commit, "candidate_sha256": archive_sha,
+            "port_version": records[0]["port_version"], "verifier_sha256": expected_driver,
+            "native_receipts": summary}
+
+
+def compare_main(argv):
+    parser = argparse.ArgumentParser(description="Compare native Homebrew receipts for one approved signed archive.")
+    parser.add_argument("--arm64", type=Path, required=True, help="Apple silicon receipt.json")
+    parser.add_argument("--intel", type=Path, required=True, help="Intel receipt.json")
+    parser.add_argument("--source-commit", required=True, help="Commit from the candidate signing record")
+    parser.add_argument("--candidate-sha256", required=True)
+    args = parser.parse_args(argv)
+    try:
+        summary = compare_install_receipts(args.arm64, args.intel, args.source_commit, args.candidate_sha256)
+    except (KeyError, OSError, TypeError, ValueError) as error:
+        print(error, file=sys.stderr)
+        return 1
+    print(json.dumps(summary, indent=2))
+    return 0
+
+
 def main():
     os.umask(0o077)
     parser = argparse.ArgumentParser(description=__doc__)
@@ -307,7 +380,7 @@ def main():
     output.mkdir()
     receipt = {"date": datetime.now(timezone.utc).isoformat(), "source_commit_from_signing_record": args.source_commit,
                "port_version": args.port_version, "mode": "archives" if args.metadata_only else "homebrew",
-               "result": "failed"}
+               "verifier_sha256": file_digest(Path(__file__)), "result": "failed"}
     try:
         candidate_zip, previous_zip = args.candidate.resolve(strict=True), args.previous.resolve(strict=True)
         previous = inspect_archive(previous_zip, PUBLISHED_SHA, PUBLISHED_VERSION, (MAIN,))
@@ -327,9 +400,11 @@ def main():
             receipt["release_ref"] = verify_release_ref(args.port_version, args.source_commit,
                                                         candidate_version, candidate["build"])
         if args.brew:
-            with (output / "install.log").open("w", encoding="utf-8") as log:
+            install_log = output / "install.log"
+            with install_log.open("w", encoding="utf-8") as log:
                 qualify(args.brew.absolute(), output, previous_zip, candidate_zip, args.port_version,
                         previous, candidate, receipt, log)
+            receipt["install_log_sha256"] = file_digest(install_log)
         receipt["result"] = "passed"
     except (BadZipFile, KeyError, OSError, ValueError, subprocess.SubprocessError) as error:
         receipt["error"] = str(error)
@@ -340,4 +415,6 @@ def main():
 
 
 if __name__ == "__main__":
+    if sys.argv[1:2] == ["compare-receipts"]:
+        raise SystemExit(compare_main(sys.argv[2:]))
     raise SystemExit(main())

@@ -115,6 +115,69 @@ class InstallVerificationTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "bytes differ"):
             install.check_installed_cli(app, checksum, "0.4.95m2", "x86_64", run)
 
+    def test_compares_both_rehearsals_and_rejects_mismatched_evidence(self):
+        commit, archive_sha = "1" * 40, "2" * 64
+        helper_sha = "3" * 64
+        port = "0.4.95m2"
+        paths = []
+        receipts = []
+        for architecture in ("arm64", "x86_64"):
+            root = self.root / architecture
+            root.mkdir()
+            path = root / "receipt.json"
+            paths.append(path)
+            log = root / "install.log"
+            log.write_text(f"Generated {architecture} log")
+            current = {
+                "architecture": architecture, "mode": "homebrew", "result": "passed",
+                "source_commit_from_signing_record": commit, "release_ref": {"commit": commit, "tag": f"v{port}"},
+                "port_version": port, "previous_release_build": 35,
+                "verifier_sha256": install.file_digest(Path(install.__file__)),
+                "install_log_sha256": install.file_digest(log), "macos": "15.7.9", "macos_build": "24G830",
+                "candidate_archive": {"archive_sha256": archive_sha, "version": "0.4.952", "build": 36,
+                                      "bundle_files": dict.fromkeys((install.PLIST, *self.executables), helper_sha)},
+                "previous_archive": {"archive_sha256": install.PUBLISHED_SHA, "version": "0.1.0", "build": 1,
+                                     "bundle_files": dict.fromkeys((install.PLIST, install.MAIN), "4" * 64)},
+            }
+            native = {"architecture": architecture, "version": "RUWAC 0.4.95", "sha256": helper_sha}
+            for stage, build in (("fresh_install", 36), ("upgrade", 36), ("previous_install", 1), ("rollback", 1)):
+                current[stage] = {"result": "passed", "build": build, "team": "FIXTURE123"}
+                if build == 36:
+                    current[stage]["native_cli"] = native
+            receipts.append(current)
+            path.write_text(json.dumps(current))
+
+        def compare():
+            return install.compare_install_receipts(*paths, commit, archive_sha)
+
+        summary = compare()
+        self.assertEqual(summary["source_commit"], commit)
+        self.assertEqual(summary["candidate_sha256"], archive_sha)
+        self.assertEqual(set(summary["native_receipts"]), {"arm64", "x86_64"})
+        cases = (
+            (("architecture",), "arm64", "native x86_64"),
+            (("release_ref", "commit"), "5" * 40, "source commit"),
+            (("candidate_archive", "archive_sha256"), "5" * 64, "archive digests"),
+            (("candidate_archive", "bundle_files", install.MAIN), "5" * 64, "archive manifest"),
+            (("upgrade", "native_cli", "sha256"), "5" * 64, "CLI evidence"),
+            (("rollback", "result"), "failed", "rollback"),
+            (("fresh_install", "team"), "DIFFERENT1", "Developer ID team"),
+            (("verifier_sha256",), "5" * 64, "different install verifier"),
+        )
+        for keys, value, message in cases:
+            changed = json.loads(json.dumps(receipts[1]))
+            node = changed
+            for key in keys[:-1]:
+                node = node[key]
+            node[keys[-1]] = value
+            paths[1].write_text(json.dumps(changed))
+            with self.subTest(keys=keys), self.assertRaisesRegex(ValueError, message):
+                compare()
+        paths[1].write_text(json.dumps(receipts[1]))
+        paths[1].with_name("install.log").write_text("Modified test log")
+        with self.assertRaisesRegex(ValueError, "install log digest differs"):
+            compare()
+
     def test_checks_checksum_and_executable_mode(self):
         path, checksum = self.archive(self.entries)
         receipt = install.inspect_archive(path, checksum, self.version, self.executables)
