@@ -93,7 +93,7 @@
         "primary",
         "macOS"
       ],
-      "status": "partial",
+      "status": "fixture-verified",
       "tests": [
         "Tests/Fixtures/protocol.py",
         "Tests/Fixtures/protocol_peer.py",
