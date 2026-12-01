@@ -198,7 +198,12 @@ def verify(args):
             ssh.mkdir()
             keys.mkdir()
             resources.enter_context(peer([sys.executable, "-B", str(source / "Tests/Fixtures/workspace-endpoints.py"),
-                                          str(ssh), str(rdp)], ssh / "ready", output / "ssh-app-fixture.log", env))
+                                          str(ssh), str(rdp)], ssh / "ready", output / "ssh-app-fixture.log", env,
+                                         startup_timeout=30, startup_phases=(
+                                             "preview-http-bind", "ssh-key-generation", "profile-preparation",
+                                             "rdp-certificate", "sshd-listener", "ssh-authentication",
+                                             "sshd-bind-conflict", "profile-publication",
+                                         )))
             resources.enter_context(peer([sys.executable, "-B", str(source / "Tests/ssh-key-authorization-fixture.py"),
                                           str(keys)], keys / "ready", output / "key-fixture.log", env))
             transfer_state = config / "transfer-state"
@@ -343,14 +348,22 @@ def verify(args):
 
 
 @contextmanager
-def peer(command, ready, log, env):
+def peer(command, ready, log, env, *, startup_timeout=15, startup_phases=()):
     with log.open("wb") as stream:
         process = subprocess.Popen(command, env=env, stdout=stream, stderr=stream)
         try:
-            deadline = time.monotonic() + 15
+            deadline = time.monotonic() + startup_timeout
             while not ready.is_file():
                 if process.poll() is not None or time.monotonic() >= deadline:
-                    raise RuntimeError(f"Fixture unavailable. See {log.name}.")
+                    phase = ""
+                    if startup_phases:
+                        try:
+                            value = (ready.parent / "startup-stage").read_text()
+                        except (OSError, UnicodeError):
+                            value = ""
+                        if value in startup_phases:
+                            phase = f" during {value}"
+                    raise RuntimeError(f"Fixture unavailable{phase}. See {log.name}.")
                 time.sleep(0.05)
             yield
         finally:
