@@ -171,6 +171,19 @@
       "acceptance": "The packaged TUI shows retained foreground, background and bold on a previously offscreen row without styling the plain neighbor. Engine tests protect canonical text, page progress and newer retained styles under the style budget."
     },
     {
+      "id": "TUI-RENDER-PALETTE",
+      "capability": "Compact terminal rendering reuses identical adjacent cells",
+      "platforms": [
+        "primary",
+        "macOS"
+      ],
+      "status": "fixture-verified",
+      "tests": [
+        "NativeEngine/crates/ruwac-term/src/lib.rs"
+      ],
+      "acceptance": "Adjacent repeats and later repeats reuse the same palette indices. Changes to combining text or underline color keep distinct entries. Expansion matches the plain render and a restored checkpoint retains the same cells."
+    },
+    {
       "id": "MAC-SSH",
       "capability": "Verified SSH routes and explicit public-key authorization",
       "platforms": [
