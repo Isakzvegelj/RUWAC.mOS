@@ -20,7 +20,7 @@ struct PrimaryRelayTests {
         let worker = RDPWorker()
         defer { worker.close() }
         try worker.start(settings: settings, password: "generated-local-only")
-        try await wait { worker.phase == "connected" && worker.frame != nil }
+        try await wait("authenticated RDP framebuffer") { worker.phase == "connected" && worker.frame != nil }
         let image = try #require(worker.frame)
 
         let root = try temporaryDirectory()
@@ -38,9 +38,9 @@ struct PrimaryRelayTests {
         defer { relay.stop() }
         relay.start(try launch(transcript: transcript, legacy: false)) { _, _ in }
         relay.tick(.init(send: true, receive: false, revision: 1))
-        try await wait { relay.state == .approvalNeeded && (try? frames(transcript).contains { $0["type"] as? String == "mode" }) == true }
+        try await wait("selection relay approval and mode exchange") { relay.state == .approvalNeeded && (try? frames(transcript).contains { $0["type"] as? String == "mode" }) == true }
         relay.authorize()
-        try await wait { relay.state == .ready }
+        try await wait("selection relay enrollment") { relay.state == .ready }
 
         var foreground = true
         let bounds = NSRect(x: 0, y: 0, width: 640, height: 360)
@@ -65,17 +65,17 @@ struct PrimaryRelayTests {
         }
         canvas.update(image: image, selected: true)
         try #require(window.makeFirstResponder(canvas))
-        try await wait { canvas.hasSelectionFocus }
+        try await wait("RDP canvas focus") { canvas.hasSelectionFocus }
         try await verifyForwardedKeys(window: window, canvas: canvas, receipt: network.appending(path: "input-\(port).keys.json"))
         let down = try middle(.otherMouseDown, at: NSPoint(x: 80, y: 100))
         let up = try middle(.otherMouseUp, at: NSPoint(x: 120, y: 140))
 
         canvas.otherMouseDown(with: down)
         canvas.otherMouseUp(with: up)
-        try await wait { FileManager.default.fileExists(atPath: waiting.path) }
+        try await wait("first receiver confirmation request") { FileManager.default.fileExists(atPath: waiting.path) }
         #expect(buttons().isEmpty && nativeMouse.isEmpty)
         try Data().write(to: allow)
-        try await wait { buttons().count >= 2 }
+        try await wait("first confirmed middle-button pair") { buttons().count >= 2 }
         #expect(buttons() == ["MiddlePressed", "MiddleReleased"])
         #expect(nativeMouse == [Pointer(action: "middle_down", x: image.width * 80 / 640, y: image.height * 260 / 360),
                                  Pointer(action: "middle_up", x: image.width * 120 / 640, y: image.height * 220 / 360)])
@@ -84,12 +84,12 @@ struct PrimaryRelayTests {
         try FileManager.default.removeItem(at: allow)
         canvas.otherMouseDown(with: down)
         canvas.otherMouseUp(with: up)
-        try await wait { FileManager.default.fileExists(atPath: waiting.path) }
+        try await wait("second receiver confirmation request") { FileManager.default.fileExists(atPath: waiting.path) }
         foreground = false
         canvas.deactivate()
         relay.tick(.init())
         try Data().write(to: allow)
-        try await wait { (try? frames(transcript).contains { $0["type"] as? String == "cancel" }) == true }
+        try await wait("relay cancellation after focus loss") { (try? frames(transcript).contains { $0["type"] as? String == "cancel" }) == true }
         #expect(buttons() == ["MiddlePressed", "MiddleReleased"])
         #expect(nativeMouse.count == 2)
 
@@ -97,7 +97,7 @@ struct PrimaryRelayTests {
         canvas.selectionPaste = nil
         canvas.otherMouseDown(with: down)
         canvas.otherMouseUp(with: up)
-        try await wait { buttons().count >= 4 }
+        try await wait("unrelayed middle-button pair") { buttons().count >= 4 }
         #expect(buttons() == ["MiddlePressed", "MiddleReleased", "MiddlePressed", "MiddleReleased"])
     }
 
@@ -142,7 +142,7 @@ struct PrimaryRelayTests {
         func events() -> [RDPKey] {
             (try? JSONDecoder().decode(RDPKeyReceipt.self, from: Data(contentsOf: receipt)))?.events ?? []
         }
-        try await wait { events().count >= 8 }
+        try await wait("forwarded Option and number key events") { events().count >= 8 }
         #expect(events() == [
             RDPKey(code: 56, down: true, extended: false), RDPKey(code: 2, down: true, extended: false),
             RDPKey(code: 2, down: false, extended: false), RDPKey(code: 56, down: false, extended: false),
@@ -300,10 +300,15 @@ struct PrimaryRelayTests {
         }
     }
 
-    private func wait(_ condition: () -> Bool) async throws {
+    private struct FixtureTimeout: LocalizedError {
+        let phase: String
+        var errorDescription: String? { "Timed out waiting for \(phase)." }
+    }
+
+    private func wait(_ phase: String = "the generated selection relay", _ condition: () -> Bool) async throws {
         let deadline = ContinuousClock.now + .seconds(8)
         while !condition() {
-            guard ContinuousClock.now < deadline else { throw POSIXError(.ETIMEDOUT) }
+            guard ContinuousClock.now < deadline else { throw FixtureTimeout(phase: phase) }
             try await Task.sleep(for: .milliseconds(25))
         }
     }
