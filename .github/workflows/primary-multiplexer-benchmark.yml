@@ -1,0 +1,149 @@
+name: Primary multiplexer benchmark comparison
+
+on:
+  push:
+    branches: [readiness/primary-multiplexer-benchmark]
+
+permissions:
+  contents: read
+
+jobs:
+  benchmark:
+    name: Compare the Mac engine with tmux and Screen on Linux x86_64
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+      - name: Build the reviewed headless engine with its lockfile
+        run: |
+          test "$(uname -m)" = x86_64
+          test "$(git rev-parse HEAD:NativeEngine)" = b5a60548bc1bc8031989520aa2063855fb431cbf
+          rustup toolchain install 1.100.1 --profile minimal
+          export CARGO_TARGET_DIR="$RUNNER_TEMP/engine"
+          cargo +1.100.1 build --locked --release --manifest-path NativeEngine/Cargo.toml -p ruwac-cli
+      - name: Run the pinned primary startup and typing workloads
+        run: |
+          if ! command -v tmux || ! command -v screen; then
+              sudo apt-get -qq update
+              sudo apt-get -y --no-install-recommends install tmux screen
+          fi
+          python3 -B - <<'PY'
+          from hashlib import sha1, sha256
+          import json
+          import os
+          from pathlib import Path
+          import platform
+          import shutil
+          import subprocess as sp
+          import sys
+          import tempfile
+          from urllib.request import urlopen
+
+          primary = "3148feaf6f0c2d0c8e20bd054c8816e3772a208b"
+          source_blobs = [
+              ("7d139da2d8e51e96961585a4ca46f8b8b47449bf", "benchmarks/api.py"),
+              ("484187a250eef21845612d560e54a0d1c9b03d6b", "benchmarks/startup.py"),
+              ("29f1801c8148258aebd8af0be3edbf236272fba9", "benchmarks/typing_latency.py"),
+              ("c17abd14a8435294f0f6b88c55420df5925f02ce", "fixtures/typing_echo.py"),
+              ("b9f32fc40f0a20fe5b9de79d030ec1c00c60fde7", "integration/spike.py"),
+          ]
+          output = Path(os.environ["RUNNER_TEMP"])
+          cli = output / "engine/release/ruwac"
+          assert cli.is_file() and os.access(cli, os.X_OK)
+          expected = {"pty", "ruwac", "tmux", "screen", "gui"}
+          with tempfile.TemporaryDirectory(prefix="rb-", dir=output) as directory:
+              root = Path(directory)
+              fixtures, evidence = root / "fixtures", root / "results"
+              evidence.mkdir(mode=0o700)
+              assert len(str(evidence / "startup-abcdefgh/control.sock").encode()) < 104
+              assert len(str(evidence / "rtl-abcdefgh/ruwac/local.sock").encode()) < 104
+              digests = {}
+              for blob, path in source_blobs:
+                  source_url = f"https://raw.githubusercontent.com/w3fans/RUWAC/{primary}/ruwac/tests/{path}"
+                  with urlopen(source_url, timeout=20) as response:
+                      data = response.read(500_000)
+                  assert sha1(f"blob {len(data)}\0".encode() + data).hexdigest() == blob, path
+                  file = fixtures / path
+                  file.parent.mkdir(parents=True, exist_ok=True)
+                  file.write_bytes(data)
+                  digests[path] = sha256(data).hexdigest()
+              typing = fixtures / "benchmarks/typing_latency.py"
+              source = typing.read_text()
+              original_socket_root = "prefix='rtl-', dir=f'/run/user/{os.getuid()}'"
+              assert source.count(original_socket_root) == 1
+              adjusted_typing = typing.with_name("typing_latency_private.py")
+              adjusted_typing.write_text(source.replace(original_socket_root, "prefix='rtl-', dir=args.evidence"))
+              scoped_env = dict(os.environ)
+              for suffix in ("CONFIG", "DATA", "CACHE", "STATE", "RUNTIME"):
+                  home = root / suffix.lower()
+                  home.mkdir(mode=0o700)
+                  scoped_env[f"XDG_{suffix}_{'DIR' if suffix == 'RUNTIME' else 'HOME'}"] = str(home)
+
+              def run(driver, *args):
+                  command = [sys.executable, "-B", driver, "--binary", cli, "--evidence", evidence, *args]
+                  result = sp.run(command, env=scoped_env, text=True, capture_output=True, timeout=200)
+                  if result.returncode:
+                      raise RuntimeError(f"{driver.name} failed with status {result.returncode}.")
+                  return result.stdout.strip().splitlines()[-1]
+
+              startup_evidence = Path(run(fixtures / "benchmarks/startup.py").removeprefix("EVIDENCE ")) / "startup.json"
+              assert startup_evidence.is_relative_to(evidence)
+              raw = startup_evidence.read_bytes()
+              startup = json.loads(raw)
+              phases = {**startup["daemon_start_to_health"], "ruwac_attach": startup["client_spawn_to_first_grid"]}
+              assert set(phases) == {"ruwac", "tmux", "ruwac_attach"}
+              assert all(row["n"] == 30 for row in phases.values())
+              startup_result = {"source_receipt_sha256": sha256(raw).hexdigest(),
+                                "note": startup["note"],
+                                "observer_granularity_ms": startup["observer_granularity_ms"],
+                                "phases": {name: {key: value for key, value in row.items() if key != "samples_ms"}
+                                           for name, row in phases.items()}}
+              typing_results = {}
+              for charset, workload, panes in (("ascii", "quiet", "1"), ("unicode", "busy", "5")):
+                  typing_path = Path(run(adjusted_typing, "--topologies", "pty,ruwac,tmux,screen,gui",
+                                         "--keys", "40", "--seed", "1", "--charset", charset,
+                                         "--panes", panes, "--output", workload).removeprefix("result "))
+                  assert typing_path.is_relative_to(evidence) and typing_path.name == "typing-latency.json"
+                  raw = typing_path.read_bytes()
+                  report = json.loads(raw)
+                  conditions = report["scenario"]
+                  assert (conditions["charset"], conditions["output"], conditions["keys"]) == (charset, workload, 40)
+                  assert set(report["results"]) == expected
+                  for topology, result in report["results"].items():
+                      assert result["latency"]["n"] == 40 and result["timeouts"] == 0, (workload, topology)
+                  typing_results[workload] = {
+                      "conditions": conditions,
+                      "source_receipt_sha256": sha256(raw).hexdigest(),
+                      "results": {name: {"latency": item["latency"], "timeouts": item["timeouts"]}
+                                  for name, item in report["results"].items()},
+                  }
+              toolchain = {}
+              for name, options in (("tmux", ["-V"]), ("screen", ["-v"])):
+                  binary = Path(shutil.which(name))
+                  toolchain[name] = {"version": sp.check_output([binary, *options], text=True).strip(),
+                                     "sha256": sha256(binary.read_bytes()).hexdigest()}
+              receipt = {
+                  "source_commit": sp.check_output(["git", "rev-parse", "HEAD"], text=True).strip(),
+                  "source_tree": sp.check_output(["git", "rev-parse", "HEAD^{tree}"], text=True).strip(),
+                  "engine_tree": sp.check_output(["git", "rev-parse", "HEAD:NativeEngine"], text=True).strip(),
+                  "engine_sha256": sha256(cli.read_bytes()).hexdigest(),
+                  "engine_lock_sha256": sha256(Path("NativeEngine/Cargo.lock").read_bytes()).hexdigest(),
+                  "primary_commit": primary, "primary_fixture_sha256": digests,
+                  "adjusted_typing_sha256": sha256(adjusted_typing.read_bytes()).hexdigest(),
+                  "architecture": platform.machine(), "kernel": platform.release(),
+                  "rustc": sp.check_output(["rustc", "+1.100.1", "--version"], text=True).strip(),
+                  "multiplexers": toolchain,
+                  "startup": startup_result, "typing": typing_results,
+              }
+              data = json.dumps(receipt, indent=2) + "\n"
+              (output / "benchmark.json").write_text(data)
+              print(data, end="")
+          PY
+      - name: Upload the benchmark receipt
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: primary-multiplexer-benchmark
+          path: ${{ runner.temp }}/benchmark.json
+          if-no-files-found: error
