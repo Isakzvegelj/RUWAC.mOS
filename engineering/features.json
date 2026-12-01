@@ -239,7 +239,7 @@
         "Tests/WorkspaceInventoryTests.swift",
         "scripts/check-rdp-vendor.py"
       ],
-      "acceptance": "The advisory job checks the published crate digests, shipped source and patch hashes for the RSA and DNS-SD dependency adaptations. The authenticated loopback fixture exercises the resulting RDP worker. The generated native input fixture reports the exact wait phase if RDP input, authenticated framebuffer, focus or the selection relay times out."
+      "acceptance": "The advisory job checks the published crate digests, shipped source and patch hashes for the RSA and DNS-SD dependency adaptations. The authenticated loopback fixture exercises the resulting RDP worker. The generated native input fixture reports the exact wait phase if RDP input, authenticated framebuffer, focus or the selection relay times out. An authenticated generated peer drops its TCP transport three times. The worker must reconnect independently on each new transport and deliver its first and subsequent decoded frames at the last negotiated dimensions."
     },
     {
       "id": "MAC-WINDOWS",

@@ -10,9 +10,12 @@ use ironrdp_server::*;
 use serde_json::json;
 use sha2::{Digest, Sha256};
 use std::{
+    cell::RefCell,
+    net::{Shutdown, TcpStream},
     num::{NonZeroU16, NonZeroUsize},
     os::unix::fs::MetadataExt,
     path::PathBuf,
+    rc::Rc,
     sync::Arc,
     time::Duration,
 };
@@ -91,6 +94,7 @@ impl RdpServerInputHandler for InputReceipt {
 struct Display {
     marker: Option<PathBuf>,
     layout_receipt: PathBuf,
+    animate: bool,
     size: Arc<std::sync::Mutex<DesktopSize>>,
     tx: tokio::sync::mpsc::Sender<DesktopSize>,
     rx: Option<tokio::sync::mpsc::Receiver<DesktopSize>>,
@@ -101,9 +105,10 @@ struct Updates {
     clock: tokio::time::Interval,
     marker: Option<PathBuf>,
     sequence: u32,
+    animate: bool,
 }
 impl Display {
-    fn new(marker: Option<PathBuf>, layout_receipt: PathBuf) -> Self {
+    fn new(marker: Option<PathBuf>, layout_receipt: PathBuf, animate: bool) -> Self {
         let (tx, rx) = tokio::sync::mpsc::channel(1);
         Self {
             size: Arc::new(std::sync::Mutex::new(DesktopSize {
@@ -114,6 +119,7 @@ impl Display {
             rx: Some(rx),
             marker,
             layout_receipt,
+            animate,
         }
     }
 }
@@ -136,6 +142,7 @@ impl RdpServerDisplay for Display {
             clock,
             marker: self.marker.clone(),
             sequence: 0,
+            animate: self.animate,
         }))
     }
     fn request_layout(
@@ -173,13 +180,14 @@ impl RdpServerDisplayUpdates for Updates {
         } else {
             0
         };
+        let blue = if self.animate { self.sequence as u8 } else { 90 };
         let mut data = vec![0; w * h * 4];
         for (y, row) in data.chunks_mut(w * 4).enumerate() {
             for (x, p) in row.chunks_mut(4).enumerate() {
                 p.copy_from_slice(&if self.marker.is_some() {
                     [211, (self.sequence >> 8) as u8, self.sequence as u8, 255]
                 } else {
-                    [x as u8, y as u8, 90, 255]
+                    [x as u8, y as u8, blue, 255]
                 });
             }
         }
@@ -260,6 +268,7 @@ async fn run(dir: PathBuf) -> anyhow::Result<()> {
                 (std::env::var("RUWAC_FIXTURE_FRAME_MARKERS").as_deref() == Ok("1"))
                     .then(|| dir.join(format!("frame-marker-{tab}.json"))),
                 dir.join(format!("layout-{port}.json")),
+                std::env::var("RUWAC_FIXTURE_ANIMATE_FRAMES").as_deref() == Ok("1"),
             ))
             .with_bitmap_codecs(ironrdp::pdu::rdp::capability_sets::BitmapCodecs(Vec::new()))
             .with_cliprdr_factory(Some(Box::new(Factory(bridge.clone()))))
@@ -276,6 +285,8 @@ async fn run(dir: PathBuf) -> anyhow::Result<()> {
         let accepted_marker = (std::env::var("RUWAC_FIXTURE_FRAME_MARKERS").as_deref() == Ok("1"))
             .then(|| dir.join(format!("accepted-marker-{tab}.json")));
         let d = dir.clone();
+        let active_socket = Rc::new(RefCell::new(None::<TcpStream>));
+        let connection_socket = Rc::clone(&active_socket);
         tokio::task::spawn_local(async move {
             loop {
                 match listener.accept().await {
@@ -288,7 +299,18 @@ async fn run(dir: PathBuf) -> anyhow::Result<()> {
                                 break;
                             }
                         }
-                        let _ = server.run_connection(s).await;
+                        let connection = (|| {
+                            let stream = s.into_std()?;
+                            let control = stream.try_clone()?;
+                            let stream = tokio::net::TcpStream::from_std(stream)?;
+                            Ok::<_, std::io::Error>((stream, control))
+                        })();
+                        let Ok((stream, control)) = connection else {
+                            break;
+                        };
+                        *connection_socket.borrow_mut() = Some(control);
+                        let _ = server.run_connection(stream).await;
+                        *connection_socket.borrow_mut() = None;
                     }
                     Err(_) => break,
                 }
@@ -312,6 +334,15 @@ async fn run(dir: PathBuf) -> anyhow::Result<()> {
                             if n > seq {
                                 seq = n;
                                 let result = (|| -> Result<(), String> {
+                                    if q["action"].as_str() == Some("drop_transport") {
+                                        // Simulate network loss without sending an RDP disconnect PDU.
+                                        return active_socket
+                                            .borrow()
+                                            .as_ref()
+                                            .ok_or("Fixture has no active transport")?
+                                            .shutdown(Shutdown::Both)
+                                            .map_err(|error| error.to_string());
+                                    }
                                     if q["action"].as_str() == Some("disconnect") {
                                         sender
                                             .send(ServerEvent::Quit(
