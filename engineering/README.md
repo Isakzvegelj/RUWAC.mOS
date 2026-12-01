@@ -24,7 +24,7 @@ GitHub checks are `Public source checks`, `macOS verification (arm64)`, `macOS v
 
 The native verifier records the required suite and case identifiers from the Xcode result bundle. Each required case must run once and pass. Both native open and save sheets, terminal moves, and workspace restoration are mandatory on each architecture. A failed lane retains its source identity, last check, and available case outcomes. The receipt excludes raw XCTest failure messages.
 
-A manual workflow run can select `macos-15-intel` using the `intel_runner` input. Use the same reviewed application and test source when comparing the Open panel on different macOS builds. Both jobs run the full native verification. The job log records the macOS build before installing build tools.
+A manual workflow run can select `macos-15-intel` using the `intel_runner` input. Use the same reviewed application and test source when comparing the Open panel on different macOS builds. The macOS 15 Intel lane selects Xcode 26.3 for Metal Toolchain support. Each selected job runs the full native verification. A separate comparison can use the manual `intel_only` input while an Apple silicon run is already in progress. This yields Intel evidence for the selected source. The job log records the macOS build before installing build tools.
 
 ## Fedora Secret Service acceptance
 
