@@ -40,6 +40,10 @@ on:
         description: Run the Fedora COPR install and upgrade fixtures for this binary RPM version
         type: string
         default: ""
+      protocol_separate_account:
+        description: Verify the packaged protocol socket using two non-root runner accounts
+        type: boolean
+        default: false
       fedora_secret_service:
         description: Run the Fedora Secret Service packaged-reader fixture
         type: boolean
@@ -248,6 +252,7 @@ jobs:
         env:
           EXPECTED_ARCH: ${{ matrix.architecture }}
           COMPATIBILITY: ${{ inputs.compatibility }}
+          PROTOCOL_SEPARATE_ACCOUNT: ${{ inputs.protocol_separate_account }}
           UNIVERSAL: ${{ (matrix.architecture == 'arm64' && inputs.universal) || (matrix.architecture == 'x86_64' && inputs.universal_intel) }}
         run: |
           options=()
@@ -257,6 +262,9 @@ jobs:
           fi
           if [[ "$UNIVERSAL" == true ]]; then
             options+=(--universal)
+          fi
+          if [[ "$PROTOCOL_SEPARATE_ACCOUNT" == true ]]; then
+            options+=(--protocol-separate-account)
           fi
           python3 -B scripts/verify-macos.py "$RUNNER_TEMP/verification" --expect-arch "$EXPECTED_ARCH" --lint --show-failures "${options[@]}"
       - name: Upload the verification receipt
