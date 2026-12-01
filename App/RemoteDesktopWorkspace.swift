@@ -19,6 +19,7 @@ struct RemoteDesktopWorkspace: View {
     let saveTrust: (String?) -> Void
 
     let worker: RDPWorker
+    private let readServicePassword: (Machine, RDPPreferences) throws -> String?
     @State private var settings: RDPPreferences
     @State private var password = ""
     @State private var remember = false
@@ -40,11 +41,14 @@ struct RemoteDesktopWorkspace: View {
     @State private var viewport = RDPViewportStability()
     @State private var pendingConnection: PendingConnection?
 
-    init(machine: Machine, active: Bool, autoConnect: Bool = true, worker: RDPWorker, saveTrust: @escaping (String?) -> Void) {
+    init(machine: Machine, active: Bool, autoConnect: Bool = true, worker: RDPWorker,
+         readServicePassword: @escaping (Machine, RDPPreferences) throws -> String? = RDPKeychain.servicePassword(for:settings:),
+         saveTrust: @escaping (String?) -> Void) {
         self.machine = machine
         self.active = active
         self.autoConnect = autoConnect
         self.worker = worker
+        self.readServicePassword = readServicePassword
         self.saveTrust = saveTrust
         _settings = State(initialValue: machine.profile.rdp)
     }
@@ -281,7 +285,7 @@ struct RemoteDesktopWorkspace: View {
             if settings.assistsGNOMELogin {
                 gnomePassword = try RDPKeychain.password(for: machine.id, settings: settings, gnome: true) ?? ""
             }
-            if let saved = try RDPKeychain.servicePassword(for: machine, settings: settings) {
+            if let saved = try readServicePassword(machine, settings) {
                 password = saved
                 remember = !usesSharedServicePassword
                 return true
