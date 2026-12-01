@@ -11,7 +11,13 @@ CHUNK = 4096
 
 
 def receipt_log_frames(raw, source, architecture):
-    receipt = json.loads(raw)
+    def unique_fields(pairs):
+        record = dict(pairs)
+        if len(record) != len(pairs):
+            raise ValueError("The native receipt contains a duplicate JSON key.")
+        return record
+
+    receipt = json.loads(raw, object_pairs_hook=unique_fields)
     if (not isinstance(receipt, dict) or type(receipt.get("schema")) is not int or receipt["schema"] != 1
             or receipt.get("source_commit") != source
             or receipt.get("executed_architecture") != architecture
