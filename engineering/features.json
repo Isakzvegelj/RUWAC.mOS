@@ -275,7 +275,8 @@
         "Tests/TerminalLinksTests.swift",
         "Tests/RDPCanvasTests.swift",
         "NativeRDP/tests/loopback.py"
-      ]
+      ],
+      "acceptance": "The native receipt requires the real terminal document-link fixture and the remote canvas scale-change fixture. Switching physical displays remains a separate physical acceptance check."
     },
     {
       "id": "MAC-FINDER",
@@ -302,7 +303,8 @@
         "Tests/TerminalAccessibilityTests.swift",
         "Tests/RDPCanvasTests.swift",
         "Tests/FileTransferPickerTests.swift"
-      ]
+      ],
+      "acceptance": "The native receipt requires visible terminal text, hidden scrollback and the connected RDP canvas accessibility state. VoiceOver navigation and native keyboard focus still require physical acceptance."
     },
     {
       "id": "MAC-PRINTING",

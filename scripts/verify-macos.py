@@ -97,6 +97,9 @@ def required_app_tests(args):
         "WorkspaceInventoryTests/movesASizingControllerWithoutChangingItsAttachedClient",
         "TerminalAccessibilityTests/exposesVisibleTerminalLinesAndWideCharactersForReading",
         "TerminalAccessibilityTests/omitsScrolledOffHistoryFromTheLiveAccessibilityValue",
+        "RDPCanvasTests/exposesOnlyTheConnectedFrameInTheNativeAccessibilityTree",
+        "RDPCanvasTests/renegotiatesScalingAtTheSameNativeViewportSize",
+        "TerminalLinksTests/opensPlainAndExplicitDocumentLinksFromALiveLocalTerminal",
     ]
     if args.older_engine:
         names.append("WorkspaceInventoryTests/routesNewMacTerminalsAroundALiveOlderEngineAndRestoresTheExactSocket")

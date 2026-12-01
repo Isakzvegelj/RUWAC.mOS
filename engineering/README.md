@@ -22,7 +22,7 @@ The JSON receipt binds the Git commit and tree, source archive, exact upstream v
 
 GitHub checks are `Public source checks`, `macOS verification (arm64)`, `macOS verification (x86_64)`, and the separate `Dependency advisories` job. Required checks should protect `main` where repository settings permit. Keep the known dependency findings visible. Hosted runs use no private credentials or production hosts and upload only their verification receipts. Keep local raw diagnostics to the operator that owns the machine. When native tests fail, `--show-failures` reports crash stacks with function and binary names from a fresh report matched to the test binary's Mach-O UUID. Xcode's raw diagnostic export stays in the private evidence directory.
 
-The native verifier records the required suite and case identifiers from the Xcode result bundle. Each required case must run once and pass. Both native open and save sheets, terminal moves, and workspace restoration are mandatory on each architecture. A failed lane retains its source identity, last check, and available case outcomes. The receipt excludes raw XCTest failure messages.
+The native verifier records the required suite and case identifiers from the Xcode result bundle. Each required case must run once and pass. Both native open and save sheets, terminal moves, and workspace restoration are mandatory on each architecture. The receipt also requires the live local terminal link, remote canvas scale-change and remote canvas accessibility fixtures. A failed lane retains its source identity, last check, and available case outcomes. The receipt excludes raw XCTest failure messages.
 
 ## Fedora Secret Service acceptance
 
