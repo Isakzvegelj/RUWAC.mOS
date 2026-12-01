@@ -268,6 +268,7 @@
         "macOS"
       ],
       "status": "partial",
+      "acceptance": "Move the same live terminal and Dynamic RDP session between physical displays with different backing scales. Verify generated document hit testing, remote redraw and pointer targeting at both scales.",
       "tests": [
         "Tests/TerminalLinksTests.swift",
         "Tests/RDPCanvasTests.swift",
@@ -295,6 +296,7 @@
         "macOS"
       ],
       "status": "partial",
+      "acceptance": "Verify VoiceOver navigation and live terminal text, remote canvas identity, keyboard-driven Files sheets and focus restoration on a physical Mac.",
       "tests": [
         "Tests/TerminalAccessibilityTests.swift",
         "Tests/RDPCanvasTests.swift",
