@@ -67,8 +67,7 @@ final class RDPImageView: NSView {
     private var tracking: NSTrackingArea?
     private var resizeRequest: DispatchWorkItem?
     private struct Viewport: Equatable {
-        let width: Int
-        let height: Int
+        let size: RDPViewportSize
         let scale: Int
     }
 
@@ -207,20 +206,18 @@ final class RDPImageView: NSView {
     }
 
     private func updateViewport() {
-        guard display == .dynamic, selected, image != nil, let window, !bounds.isEmpty else {
+        guard display == .dynamic, selected, image != nil, let window, let size = RDPViewportSize(bounds.size) else {
             resizeRequest?.cancel()
             resizeRequest = nil
             lastViewport = nil
             return
         }
-        let viewport = Viewport(width: min(4096, max(200, Int(bounds.width) & ~1)),
-                                height: min(4096, max(200, Int(bounds.height))),
-                                scale: min(500, max(100, Int(window.backingScaleFactor * 100))))
+        let viewport = Viewport(size: size, scale: min(500, max(100, Int(window.backingScaleFactor * 100))))
         guard viewport != lastViewport else { return }
         lastViewport = viewport
         resizeRequest?.cancel()
         let update = DispatchWorkItem { [weak self] in
-            self?.resize?(viewport.width, viewport.height, viewport.scale)
+            self?.resize?(viewport.size.width, viewport.size.height, viewport.scale)
         }
         resizeRequest = update
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3, execute: update)

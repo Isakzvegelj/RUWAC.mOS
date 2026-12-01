@@ -193,6 +193,14 @@ def verify(args):
                                         "-out", str(rdp / "cert.pem")])
             resources.enter_context(peer([str(rdp_peer), str(rdp)], rdp / "server-ready.json",
                                           output / "rdp-app-fixture.log", {**env, "RUWAC_FIXTURE_FRAME_MARKERS": "1"}))
+            dynamic_rdp = config / "dynamic-rdp"
+            dynamic_rdp.mkdir()
+            for name in ("cert.pem", "key.pem"):
+                shutil.copyfile(rdp / name, dynamic_rdp / name)
+            dynamic_ready = dynamic_rdp / "server-ready.json"
+            resources.enter_context(peer([str(rdp_peer), str(dynamic_rdp)], dynamic_ready,
+                                          output / "rdp-dynamic-fixture.log",
+                                          {**env, "RUWAC_FIXTURE_HONOR_CLIENT_SIZE": "1"}))
             ssh = config / "ssh"
             keys = config / "keys"
             ssh.mkdir()
@@ -211,6 +219,7 @@ def verify(args):
             test_env = {**env, "TEST_RUNNER_XDG_STATE_HOME": str(transfer_state),
                         "TEST_RUNNER_RUWAC_WINDOW_FIXTURE_PLIST": str(ssh / "preferences.plist"),
                         "TEST_RUNNER_RUWAC_WINDOW_FIXTURE_ACCEPTED": str(rdp / "accepted-marker-0.json"),
+                        "TEST_RUNNER_RUWAC_DYNAMIC_RDP_FIXTURE": str(dynamic_ready),
                         "TEST_RUNNER_RUWAC_KEY_AUTHORIZATION_FIXTURE": str(keys),
                         "TEST_RUNNER_RUWAC_SSH_JUMP_FIXTURE": "1", "TEST_RUNNER_RUWAC_REMMINA_CREDENTIAL_FIXTURE": "1"}
             if developer_dir := env.get("DEVELOPER_DIR"):
@@ -250,7 +259,8 @@ def verify(args):
         tested = native_log.read_text(errors="replace")
         required_tests = ["revealsOnlyVerifiedLocalDownloads", "opensSavedLayoutWithTheSameAuthenticatedRDPAndFilesViews",
                           "authorizesOnlyTheReviewedKeyThroughRealOpenSSH",
-                          "deliversOnlyTheConfirmedMousePairToTheAuthenticatedRDPServer"]
+                          "deliversOnlyTheConfirmedMousePairToTheAuthenticatedRDPServer",
+                          "startsDynamicRemoteDesktopAtItsAllocatedViewport"]
         if args.fedora_secret_service:
             required_tests.append("retrievesTheReviewedCredentialFromFedoraSecretService")
         if args.fedora_gnome_rdp:
