@@ -32,7 +32,11 @@ def attached_tui(binary, endpoint, session, environment):
         )
         yield master
         os.write(master, b"\x01d")
-        assert process.wait(timeout=5) == 0, "Mouse fixture could not detach the TUI"
+        deadline = time.monotonic() + 5
+        while process.poll() is None and time.monotonic() < deadline:
+            # Final redraws and restoration escapes must drain before exit.
+            read_output(master, 0.05)
+        assert process.poll() == 0, "Mouse fixture could not detach the TUI"
     finally:
         if process is not None and process.poll() is None:
             process.kill()
@@ -136,7 +140,27 @@ IFS= read -r -n 8 pasted && printf '%s' "$pasted" > "$1"
             eventually(lambda: copied() == word)
             checks.append("drag-selects-into-session-buffer")
             os.write(master, middle_click)
-            eventually(lambda: read_log(shell_paste) == word.encode())
+            output = bytearray()
+
+            def shell_received():
+                # The TUI must be able to finish its redraw and send the
+                # outer selection query while the observer waits for paste.
+                output.extend(read_output(master, 0.05))
+                return read_log(shell_paste) == word.encode()
+
+            try:
+                eventually(shell_received)
+            except AssertionError:
+                print(json.dumps({
+                    "phase": "shell-middle-paste",
+                    "selection_query_sent": b"\x1b]52;p;?\x07" in output,
+                    "received_bytes": len(read_log(shell_paste)),
+                    "expected_bytes": len(word.encode()),
+                    "session_selection_matches": copied() == word,
+                    "shell_ready_seen": "SHELL_PASTE_READY" in capture(),
+                    "shell_echoed_selection": capture().rstrip().endswith(word),
+                }), file=sys.stderr)
+                raise
             checks.append("middle-click-pastes-session-buffer")
 
             press(master, sys.executable, logger, mouse_log)
