@@ -1,6 +1,28 @@
 import getpass, hashlib, json, pathlib, plistlib, socket, subprocess, sys, time, uuid
 
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from threading import Thread
+
+class PreviewHandler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        if self.path != "/":
+            self.send_error(404)
+            return
+        body = b"RUWAC generated web preview"
+        self.send_response(200)
+        self.send_header("Content-Type", "text/plain")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *_):
+        pass
+
+
 root, rdp_root = map(pathlib.Path, sys.argv[1:3])
+preview = ThreadingHTTPServer(("127.0.0.1", 0), PreviewHandler)
+preview_port = preview.server_port
+(root / "preview-port").write_text(str(preview_port))
 username = getpass.getuser()
 host_key, identity = root / 'host', root / 'identity'
 for key in (host_key, identity):
@@ -54,7 +76,7 @@ PubkeyAuthentication yes
 UsePAM no
 PermitRootLogin no
 AllowTcpForwarding local
-PermitOpen 127.0.0.1:{ssh_port}
+PermitOpen 127.0.0.1:{ssh_port} 127.0.0.1:{preview_port}
 PermitTTY yes
 PrintMotd no
 SetEnv PATH={fixture_bin}:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin
@@ -76,6 +98,8 @@ with profile.open('wb') as output:
     plistlib.dump({'mac-machines-v1': json.dumps([fixture]).encode()}, output)
 with (root/'server.log').open('wb') as log:
     process = subprocess.Popen(['/usr/sbin/sshd','-D','-e','-f',str(cfg)], stdout=log, stderr=log)
+    preview_thread = Thread(target=preview.serve_forever)
+    preview_thread.start()
     try:
         for _ in range(100):
             if process.poll() is not None: raise RuntimeError('SSHD fixture exited')
@@ -86,5 +110,8 @@ with (root/'server.log').open('wb') as log:
         (root/'ready').touch()
         while not (root/'stop').exists(): time.sleep(.5)
     finally:
+        preview.shutdown()
+        preview_thread.join()
+        preview.server_close()
         process.terminate()
         process.wait(timeout=5)

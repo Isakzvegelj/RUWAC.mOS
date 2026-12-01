@@ -372,6 +372,19 @@
         "Tests/MachineSidebarTests.swift",
         "Tests/WorkspaceShortcutTests.swift"
       ]
+    },
+    {
+      "id": "MAC-WEB-PREVIEW",
+      "capability": "Web Preview forwards to a remote loopback port and preserves the replacement tunnel during reconnect",
+      "platforms": [
+        "macOS"
+      ],
+      "status": "partial",
+      "tests": [
+        "Tests/PreviewTunnelTests.swift",
+        "Tests/Fixtures/workspace-endpoints.py"
+      ],
+      "acceptance": "An isolated HTTP service behind host-key-pinned OpenSSH verifies loopback forwarding and cancellation of an earlier request during reconnect. External endpoints and browser handoff require separate acceptance."
     }
   ]
 }
