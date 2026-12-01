@@ -1,0 +1,134 @@
+name: Intel universal development archive diagnostic
+
+on:
+  push:
+    branches: [readiness/intel-universal-archive-probe]
+
+permissions:
+  contents: read
+
+jobs:
+  archive:
+    name: Verify the two-slice development archive built on Intel
+    runs-on: macos-15-intel
+    timeout-minutes: 70
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+      HOMEBREW_NO_AUTO_UPDATE: 1
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+          fetch-depth: 3
+      - name: Check exact app and dependency inputs
+        run: |
+          baseline=aaf9ce229641103da3c96295b2312523005b78cf
+          test "$(uname -m)" = x86_64
+          git merge-base --is-ancestor "$baseline" HEAD
+          expected=$(printf '%s\n' .github/workflows/intel-universal-archive-probe.yml scripts/public-files.py)
+          test "$(git diff --name-only "$baseline" HEAD)" = "$expected"
+          sw_vers
+          xcodebuild -version
+          xcodebuild -downloadComponent MetalToolchain
+          brew install xcodegen
+          rustup toolchain install 1.100.1 --profile minimal
+          rustup default 1.100.1
+          rustup target add aarch64-apple-darwin
+          rustc -vV | grep -Fx 'host: x86_64-apple-darwin'
+      - name: Build the universal development application
+        run: |
+          output="$RUNNER_TEMP/archive-probe"
+          mkdir "$output"
+          export CARGO_TARGET_DIR="$output/rust-target"
+          bash Distribution/build-native-helpers.sh "$output/helpers" --universal
+          xcodegen generate
+          resolution=RUWACMac.xcodeproj/project.xcworkspace/xcshareddata/swiftpm
+          mkdir -p "$resolution"
+          cp Package.resolved "$resolution/Package.resolved"
+          xcodebuild -project RUWACMac.xcodeproj -scheme RUWACMac -configuration Release \
+            -destination generic/platform=macOS -derivedDataPath "$output/release" \
+            -clonedSourcePackagesDirPath "$output/swift-packages" \
+            -onlyUsePackageVersionsFromResolvedFile -disableAutomaticPackageResolution \
+            "RUWAC_NATIVE_HELPERS_DIR=$output/helpers" "ARCHS=arm64 x86_64" "ONLY_ACTIVE_ARCH=NO" \
+            "PRODUCT_BUNDLE_IDENTIFIER=com.pzb.ruwac.mac.verify" build
+          app="$output/release/Build/Products/Release/RUWAC.app"
+          bash Distribution/package-app.sh "$app" "$output/archives"
+          zip=("$output/archives/"*development.zip)
+          test "${#zip[@]}" -eq 1
+          (cd "$output/archives"; /usr/bin/shasum -a 256 -c ./*development.zip.sha256)
+          mkdir "$output/extracted"
+          /usr/bin/ditto -x -k "${zip[0]}" "$output/extracted"
+          /usr/bin/codesign --verify --deep --strict --all-architectures "$output/extracted/RUWAC.app"
+      - name: Bind architecture, executable bytes and committed resources to the archive
+        run: |
+          python3 -B - <<'PY'
+          from hashlib import file_digest
+          import json
+          import os
+          from pathlib import Path
+          import plistlib
+          import re
+          from runpy import run_path
+          import subprocess as sp
+          import sys
+
+          def run(*command):
+              return sp.check_output(command, text=True, timeout=30).strip()
+
+          def digest(path):
+              with path.open("rb") as stream:
+                  return file_digest(stream, "sha256").hexdigest()
+
+          sys.path.insert(0, "scripts")
+          verify_resources = run_path("scripts/verify-macos.py")["verify_app_resources"]
+          output = Path(os.environ["RUNNER_TEMP"]) / "archive-probe"
+          app = output / "release/Build/Products/Release/RUWAC.app"
+          extracted = output / "extracted/RUWAC.app"
+          binary_names = ["Contents/MacOS/RUWAC", "Contents/Helpers/ruwac",
+                          "Contents/Helpers/ruwac-macos-files", "Contents/Helpers/ruwac-macos-rdp"]
+          assert set((extracted / "Contents/Helpers").iterdir()) == {extracted / name for name in binary_names[1:]}
+          assert set((app / "Contents/Helpers").iterdir()) == {app / name for name in binary_names[1:]}
+          observed = {}
+          for name in binary_names:
+              built, unpacked = app / name, extracted / name
+              assert not built.is_symlink() and not unpacked.is_symlink() and os.access(unpacked, os.X_OK)
+              arches = run("/usr/bin/lipo", "-archs", unpacked).split()
+              assert sorted(arches) == ["arm64", "x86_64"]
+              assert digest(built) == digest(unpacked)
+              observed[name] = {"architectures": sorted(arches), "sha256": digest(unpacked)}
+          record = json.loads(Path("engineering/upstream.json").read_bytes())
+          engine = run("/usr/bin/arch", "-x86_64", extracted / "Contents/Helpers/ruwac", "--port-version")
+          info = plistlib.loads((extracted / "Contents/Info.plist").read_bytes())
+          assert re.fullmatch(re.escape(record["product_version"]) + r"m[1-9][0-9]*", engine)
+          assert info["CFBundleDisplayName"].endswith(engine)
+          assert info["CFBundleShortVersionString"] == record["product_version"]
+          assert info["CFBundleIdentifier"] == "com.pzb.ruwac.mac.verify"
+          resources = verify_resources(Path.cwd(), app, extracted)
+          artifact, = (output / "archives").glob("*development.zip")
+          commit = run("git", "rev-parse", "HEAD")
+          with sp.Popen(["git", "archive", commit], stdout=sp.PIPE) as archive:
+              committed_sha256 = file_digest(archive.stdout, "sha256").hexdigest()
+              assert archive.wait() == 0
+          receipt = {
+              "scope": "Intel-built universal development archive",
+              "source_commit": commit,
+              "source_archive_sha256": committed_sha256,
+              "source_tree": run("git", "rev-parse", "HEAD^{tree}"),
+              "app_tree": run("git", "rev-parse", "HEAD:App"),
+              "macos_build": run("/usr/bin/sw_vers", "-buildVersion"),
+              "xcode": run("xcodebuild", "-version"),
+              "rust": run("rustc", "--version"),
+              "verified_architecture": run("uname", "-m"),
+              "archive": {"kind": "development", "name": artifact.name, "sha256": digest(artifact)},
+              "executables": observed,
+              "resources_sha256": resources,
+              "port_version": engine,
+          }
+          (output / "receipt.json").write_text(json.dumps(receipt, indent=2) + "\n")
+          PY
+      - name: Upload the diagnostic receipt
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: intel-universal-development-archive
+          path: ${{ runner.temp }}/archive-probe/receipt.json
+          if-no-files-found: error
