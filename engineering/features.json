@@ -362,7 +362,7 @@
         "scripts/test-install-verification.py",
         ".github/workflows/verification.yml"
       ],
-      "acceptance": "The signed Homebrew rehearsal reads both slices and runs the exact installed CLI on the native architecture after fresh install and upgrade. The receipt records the macOS build and installed CLI digest. The paired verifier checks both receipts and logs against a single approved source and signed archive. Live signed installation remains pending."
+      "acceptance": "The signed Homebrew rehearsal reads both slices and runs the exact installed CLI on the native architecture after fresh install and upgrade. The receipt records the macOS build and installed CLI digest. The paired verifier checks both receipts and logs against a single approved source and signed archive. Live signed installation remains pending. Hosted verification can exercise the full native suite on the standard macOS 15 and macOS 26 images for Apple silicon and Intel. Archive and signing acceptance records bind the executing architecture."
     },
     {
       "id": "MAC-REAL-HOST",
