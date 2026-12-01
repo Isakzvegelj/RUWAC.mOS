@@ -5,6 +5,11 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      universal:
+        description: Verify both slices of the development archive on Apple silicon
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -59,7 +64,7 @@ jobs:
             # Cold Intel builds reached Xcode tests at minute 36 in CI.
             timeout: 90
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: ${{ matrix.timeout }}
+    timeout-minutes: ${{ inputs.universal && matrix.architecture == 'arm64' && 75 || matrix.timeout }}
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
         with:
@@ -73,10 +78,19 @@ jobs:
           xcodebuild -downloadComponent MetalToolchain
           rustup toolchain install stable --profile minimal --component clippy --component rustfmt
           rustup default stable
+      - name: Install the Intel Rust target for the universal archive
+        if: inputs.universal && matrix.architecture == 'arm64'
+        run: rustup target add x86_64-apple-darwin
       - name: Run native verification
         env:
           EXPECTED_ARCH: ${{ matrix.architecture }}
-        run: python3 -B scripts/verify-macos.py "$RUNNER_TEMP/verification" --expect-arch "$EXPECTED_ARCH" --lint --show-failures
+          UNIVERSAL: ${{ inputs.universal && matrix.architecture == 'arm64' }}
+        run: |
+          options=()
+          if [[ "$UNIVERSAL" == true ]]; then
+            options+=(--universal)
+          fi
+          python3 -B scripts/verify-macos.py "$RUNNER_TEMP/verification" --expect-arch "$EXPECTED_ARCH" --lint --show-failures "${options[@]}"
       - name: Upload the verification receipt
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:

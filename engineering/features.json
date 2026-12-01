@@ -319,7 +319,8 @@
       "status": "partial",
       "tests": [
         "scripts/verify-macos.py",
-        "Distribution/package-app.sh"
+        "Distribution/package-app.sh",
+        ".github/workflows/verification.yml"
       ]
     },
     {
