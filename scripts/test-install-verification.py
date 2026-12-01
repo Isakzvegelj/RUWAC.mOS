@@ -193,6 +193,8 @@ class InstallVerificationTests(unittest.TestCase):
                     self.assertEqual(receipt["result"], "passed")
                     self.assertEqual(log.read_text().splitlines()[-1], install.rehearsal_result_line(receipt))
                     self.assertEqual(install.file_digest(log), receipt["install_log_sha256"])
+                    transcript = b"Generated cleanup check\n"
+                    self.assertEqual(receipt["install_transcript_sha256"], hashlib.sha256(transcript).hexdigest())
                 else:
                     self.assertEqual(receipt["result"], "failed")
                     self.assertEqual(log.read_text(), "Generated cleanup check\n")
@@ -206,7 +208,9 @@ class InstallVerificationTests(unittest.TestCase):
 
         def write_rehearsal(path, receipt):
             log = path.with_name("install.log")
-            log.write_text("Generated rehearsal log\n" + install.rehearsal_result_line(receipt) + "\n")
+            transcript = b"Generated rehearsal log\n"
+            receipt["install_transcript_sha256"] = hashlib.sha256(transcript).hexdigest()
+            log.write_bytes(transcript + (install.rehearsal_result_line(receipt) + "\n").encode())
             receipt["install_log_sha256"] = install.file_digest(log)
             path.write_text(json.dumps(receipt))
 
@@ -242,6 +246,18 @@ class InstallVerificationTests(unittest.TestCase):
         self.assertEqual(summary["source_commit"], commit)
         self.assertEqual(summary["candidate_sha256"], archive_sha)
         self.assertEqual(set(summary["native_receipts"]), {"arm64", "x86_64"})
+        log = paths[1].with_name("install.log")
+        log.write_bytes(log.read_bytes().replace(b"Generated rehearsal log", b"Altered rehearsal output"))
+        changed = dict(receipts[1], install_log_sha256=install.file_digest(log))
+        paths[1].write_text(json.dumps(changed))
+        with self.assertRaisesRegex(ValueError, "transcript digest differs"):
+            compare()
+        write_rehearsal(paths[1], receipts[1])
+        duplicated = '{"result":"failed",' + paths[1].read_text()[1:]
+        paths[1].write_text(duplicated)
+        with self.assertRaisesRegex(ValueError, "duplicate JSON key"):
+            compare()
+        write_rehearsal(paths[1], receipts[1])
         edited = dict(receipts[1], macos="26.6.1", macos_build="25G76")
         paths[1].write_text(json.dumps(edited))
         with self.assertRaisesRegex(ValueError, "final rehearsal result differs"):
