@@ -46,11 +46,12 @@
         "primary",
         "macOS"
       ],
-      "status": "partial",
+      "status": "fixture-verified",
       "tests": [
         "Tests/Fixtures/protocol.py",
         "Tests/Fixtures/client_focus.py"
-      ]
+      ],
+      "acceptance": "Five concurrent clients deliver each whole chunk once in any order. Identical retries write once and changed parameters with the same key are refused."
     },
     {
       "id": "C05",
@@ -80,7 +81,8 @@
       "tests": [
         "NativeEngine/tests/macos-session.py",
         "Tests/Fixtures/terminal_input.py",
-        "Tests/Fixtures/checkpoint_consistency.py"
+        "Tests/Fixtures/checkpoint_consistency.py",
+        "Tests/Fixtures/protocol.py"
       ],
       "acceptance": "An abrupt SIGKILL of the TUI preserves the generated receiver PID, pane and byte stream through reattachment. The RW-001 checkpoint fixture verifies per-pane isolation, alternate and primary history, resize, process identity while live, inert restoration and removal of a closed pane. Both fixtures run against the packaged helper during native verification."
     },
@@ -91,10 +93,13 @@
         "primary",
         "macOS"
       ],
-      "status": "partial",
+      "status": "fixture-verified",
       "tests": [
-        "Tests/Fixtures/protocol.py"
-      ]
+        "Tests/Fixtures/protocol.py",
+        "Tests/Fixtures/protocol_peer.py",
+        "Tests/Fixtures/primary/protocol-v0.json"
+      ],
+      "acceptance": "The primary wire vectors cover Unicode correlation, unsupported version, unknown method and schema on one connection. The generated same-user fixture checks private socket and lock permissions and preserves the original daemon on duplicate start. It accepts a valid 1 MiB request, refuses zero and 1 MiB plus one-byte frame lengths from the header alone, and verifies that the same daemon still answers. The optional disposable-host run checks refusal of a distinct non-root user at the filesystem boundary and again at the daemon peer UID check, then confirms the owner can still query the same daemon."
     },
     {
       "id": "C08",
@@ -103,10 +108,11 @@
         "primary",
         "macOS"
       ],
-      "status": "partial",
+      "status": "fixture-verified",
       "tests": [
         "Tests/Fixtures/protocol.py"
-      ]
+      ],
+      "acceptance": "An active subscriber receives a later state.changed revision. A separate waiting connection matches newly delivered PTY output and an absent marker times out."
     },
     {
       "id": "C09",
@@ -118,7 +124,8 @@
       "status": "fixture-verified",
       "tests": [
         "Tests/DraftImageTests.swift",
-        "Tests/Fixtures/image_stage.py"
+        "Tests/Fixtures/image_stage.py",
+        "scripts/test-native-results.py"
       ],
       "acceptance": "Exercise direct, SSH and nested draft delivery with a generated provider compiled using the developer directory selected for native verification."
     },
@@ -236,11 +243,12 @@
       ],
       "status": "fixture-verified",
       "tests": [
+        "Tests/PrimaryRelayTests.swift",
         "NativeRDP/tests/loopback.py",
         "NativeRDP/src/transport.rs",
         "Tests/WorkspaceInventoryTests.swift"
       ],
-      "acceptance": "Queued clipboard replies, resize requests and input releases are scoped to their RDP connection attempt. A reconnect drops old commands and releases their queue budget. The attempt filter preserves deferred control commands across a display-generation change on the same connection while ordinary input still checks the display generation and focus epoch."
+      "acceptance": "Queued clipboard replies, resize requests and input releases are scoped to their RDP connection attempt. A reconnect drops old commands and releases their queue budget. The attempt filter preserves deferred control commands across a display-generation change on the same connection while ordinary input still checks the display generation and focus epoch. The generated native input fixture reports the exact wait phase if RDP input, authenticated framebuffer, focus or the selection relay times out."
     },
     {
       "id": "MAC-WINDOWS",
@@ -274,7 +282,9 @@
       "status": "provider-install-simulation",
       "tests": [
         "Tests/AgentsAndAppearanceTests.swift",
-        "Tests/provider-launch-fixture.py"
+        "Tests/provider-launch-fixture.py",
+        "Tests/Fixtures/provider_pty.py",
+        "Tests/Fixtures/test-provider-pty.py"
       ]
     },
     {
@@ -296,12 +306,12 @@
         "macOS"
       ],
       "status": "partial",
-      "acceptance": "Move the same live terminal and Dynamic RDP session between physical displays with different backing scales. Verify generated document hit testing, remote redraw and pointer targeting at both scales.",
       "tests": [
         "Tests/TerminalLinksTests.swift",
         "Tests/RDPCanvasTests.swift",
         "NativeRDP/tests/loopback.py"
-      ]
+      ],
+      "acceptance": "Move the same live terminal and Dynamic RDP session between physical displays with different backing scales. Verify generated document hit testing, remote redraw and pointer targeting at both scales. The native receipt requires the real terminal document-link fixture and the remote canvas scale-change fixture. Switching physical displays remains a separate physical acceptance check."
     },
     {
       "id": "MAC-FINDER",
@@ -324,12 +334,12 @@
         "macOS"
       ],
       "status": "partial",
-      "acceptance": "Verify VoiceOver navigation and live terminal text, remote canvas identity, keyboard-driven Files sheets and focus restoration on a physical Mac.",
       "tests": [
         "Tests/TerminalAccessibilityTests.swift",
         "Tests/RDPCanvasTests.swift",
         "Tests/FileTransferPickerTests.swift"
-      ]
+      ],
+      "acceptance": "Verify VoiceOver navigation and live terminal text, remote canvas identity, keyboard-driven Files sheets and focus restoration on a physical Mac. The native receipt requires visible terminal text, hidden scrollback and the connected RDP canvas accessibility state. VoiceOver navigation and native keyboard focus still require physical acceptance."
     },
     {
       "id": "MAC-PRINTING",
@@ -350,9 +360,11 @@
       "dependency_checks": ["Package.resolved", ".github/workflows/verification.yml"],
       "tests": [
         "scripts/verify-macos.py",
+        "scripts/test-native-results.py",
+        "scripts/log-native-receipt.py",
         "Distribution/package-app.sh"
       ],
-      "acceptance": "Hosted verification can exercise the full native suite on the standard macOS 15 and macOS 26 images for Apple silicon and Intel and the Xcode 27 image on macOS 27 for Apple silicon. A manual run can select just Apple silicon or just Intel to obtain independent native evidence using a different runner image. Archive and signing acceptance records bind the executing architecture."
+      "acceptance": "Hosted verification can exercise the full native suite on the standard macOS 15 and macOS 26 images for Apple silicon and Intel and the Xcode 27 image on macOS 27 for Apple silicon. A manual run can select just Apple silicon or just Intel to obtain independent native evidence using a different runner image. Archive and signing acceptance records bind the executing architecture. Native receipts retain the macOS and Xcode build identities and Rust version even when later checks fail. A native replay checks the previously recorded source, verifier, architecture and build tools before building. Hosted verification keeps a digest-checked recovery copy of the receipt in its job log and retries a failed artifact transfer."
     },
     {
       "id": "MAC-REAL-HOST",
