@@ -282,11 +282,26 @@ jobs:
             options+=(--protocol-separate-account)
           fi
           python3 -B scripts/verify-macos.py "$RUNNER_TEMP/verification" --expect-arch "$EXPECTED_ARCH" --lint --show-failures "${options[@]}"
-      - name: Upload the verification receipt
+      - name: Record the sanitized verification receipt in the job log
+        id: log_verification
         if: ${{ !cancelled() && (steps.native_verify.outcome == 'success' || steps.native_verify.outcome == 'failure') }}
+        env:
+          EXPECTED_ARCH: ${{ matrix.architecture }}
+        run: python3 -B scripts/log-native-receipt.py "$RUNNER_TEMP/verification/receipt.json" "$GITHUB_SHA" "$EXPECTED_ARCH"
+      - name: Upload the verification receipt
+        id: upload_verification
+        continue-on-error: true
+        if: ${{ !cancelled() && steps.log_verification.outcome == 'success' }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: verification-${{ matrix.architecture }}
+          path: ${{ runner.temp }}/verification/receipt.json
+          if-no-files-found: error
+      - name: Retry the verification receipt upload
+        if: ${{ !cancelled() && steps.upload_verification.outcome == 'failure' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: verification-${{ matrix.architecture }}-retry
           path: ${{ runner.temp }}/verification/receipt.json
           if-no-files-found: error
 
