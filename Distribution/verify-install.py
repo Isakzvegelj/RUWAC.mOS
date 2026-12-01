@@ -301,6 +301,24 @@ def rehearsal_result_line(receipt):
     return "RUWAC_INSTALL_RESULT_SHA256 " + hashlib.sha256(payload).hexdigest()
 
 
+def digest_install_transcript(stream, marker_offset):
+    checksum = hashlib.sha256()
+    stream.seek(0)
+    remaining = marker_offset
+    while remaining:
+        chunk = stream.read(min(remaining, 1024 * 1024))
+        require(chunk, "Install transcript ended before the final rehearsal result.")
+        checksum.update(chunk)
+        remaining -= len(chunk)
+    return checksum.hexdigest()
+
+
+def unique_receipt_fields(pairs):
+    record = dict(pairs)
+    require(len(record) == len(pairs), "Install receipt contains a duplicate JSON key.")
+    return record
+
+
 def compare_install_receipts(arm64, intel, commit, archive_sha):
     require(re.fullmatch(r"[a-f0-9]{40}", commit) and re.fullmatch(r"[a-f0-9]{64}", archive_sha),
             "Supply the approved commit and ZIP SHA-256.")
@@ -310,7 +328,7 @@ def compare_install_receipts(arm64, intel, commit, archive_sha):
     teams = set()
     for path, architecture in ((arm64, "arm64"), (intel, "x86_64")):
         data = path.read_bytes()
-        record = json.loads(data)
+        record = json.loads(data, object_pairs_hook=unique_receipt_fields)
         require(record["architecture"] == architecture and record["result"] == "passed" and
                 record["mode"] == "homebrew", f"Expected a passing native {architecture} Homebrew rehearsal.")
         require(record["source_commit_from_signing_record"] == commit and record["release_ref"]["commit"] == commit,
@@ -323,7 +341,11 @@ def compare_install_receipts(arm64, intel, commit, archive_sha):
             require(record["install_log_sha256"] == log_sha, f"{architecture} install log digest differs.")
             require(log.tell() >= len(result_line), f"{architecture} final rehearsal result differs from the log.")
             log.seek(-len(result_line), os.SEEK_END)
+            # The leading newline anchors the marker to its own line. It belongs to the transcript.
+            transcript_end = log.tell() + 1
             require(log.read() == result_line, f"{architecture} final rehearsal result differs from the log.")
+            require(record.get("install_transcript_sha256") == digest_install_transcript(log, transcript_end),
+                    f"{architecture} install transcript digest differs from the final rehearsal result.")
         candidate, previous = record["candidate_archive"], record["previous_archive"]
         port = record["port_version"]
         require(candidate["archive_sha256"] == archive_sha and previous["archive_sha256"] == PUBLISHED_SHA,
@@ -428,6 +450,8 @@ def main():
             with install_log.open("w", encoding="utf-8") as log:
                 qualify(args.brew.absolute(), output, previous_zip, candidate_zip, args.port_version,
                         previous, candidate, receipt, log)
+                log.flush()
+                receipt["install_transcript_sha256"] = file_digest(install_log)
                 receipt["result"] = "passed"
                 print(rehearsal_result_line(receipt), file=log)
             receipt["install_log_sha256"] = file_digest(install_log)
