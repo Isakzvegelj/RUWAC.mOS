@@ -211,8 +211,10 @@
       "status": "fixture-verified",
       "tests": [
         "NativeRDP/tests/loopback.py",
+        "Tests/RDPViewportTests.swift",
         "Tests/WorkspaceInventoryTests.swift"
-      ]
+      ],
+      "acceptance": "New Dynamic connections wait for a stable allocated workspace size before starting the RDP worker. The viewport fixture checks the 100 ms settling period, supported dimensions and layout invalidation. The native worker negotiates the supplied dimensions with the generated loopback peer."
     },
     {
       "id": "MAC-WINDOWS",
