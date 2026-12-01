@@ -345,6 +345,7 @@
         "macOS"
       ],
       "status": "partial",
+      "dependency_checks": ["Package.resolved", ".github/workflows/verification.yml"],
       "tests": [
         "scripts/verify-macos.py",
         "Distribution/package-app.sh"
