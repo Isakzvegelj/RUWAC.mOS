@@ -116,7 +116,9 @@ jobs:
           set -o pipefail
           [[ "$EXPECTED_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && ( $PACKAGE_SCOPE == cli || $PACKAGE_SCOPE == desktop ) ]]
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          tar -cf - App/Resources/RemoteRUWACSetup.sh Tests/Fixtures/fedora-copr-install.sh |
+          tar -cf - App/Resources/RemoteRUWACSetup.sh Tests/Fixtures/fedora-copr-install.sh \
+            Tests/Fixtures/fedora-copr-terminals.py Tests/Fixtures/protocol.py Tests/Fixtures/tui_startup.py \
+            Tests/Fixtures/primary/receiver.py |
             docker run --rm -i --platform linux/amd64 -e RUWAC_DISPOSABLE_FEDORA=1 "$FEDORA_IMAGE" \
               /bin/bash -ec 'cd /tmp; tar -xf -; bash Tests/Fixtures/fedora-copr-install.sh App/Resources/RemoteRUWACSetup.sh "$1" "$2" "$3"' \
               fixture "$EXPECTED_VERSION" "$PACKAGE_SCOPE" "$COPR_OPERATION" > "$RUNNER_TEMP/copr-result.json"
@@ -139,6 +141,10 @@ jobs:
               image=os.environ["FEDORA_IMAGE"],
               helper_sha256=hashlib.sha256(Path("App/Resources/RemoteRUWACSetup.sh").read_bytes()).hexdigest(),
               driver_sha256=hashlib.sha256(Path("Tests/Fixtures/fedora-copr-install.sh").read_bytes()).hexdigest(),
+              terminal_fixture_sha256={
+                  name: hashlib.sha256(Path("Tests/Fixtures", name).read_bytes()).hexdigest()
+                  for name in ("fedora-copr-terminals.py", "primary/receiver.py", "protocol.py", "tui_startup.py")
+              },
           )
           receipt.write_text(json.dumps(result, indent=2) + "\n")
           PY
