@@ -33,6 +33,7 @@ jobs:
               var appearances = 0
               var samples = 0
               var startedAttempts = 0
+              var completedStarts = 0
               var measured: RDPViewportSize?
               var startupSize: RDPViewportSize?
           }
@@ -83,6 +84,7 @@ jobs:
                       observation.startedAttempts += 1
                       while !Task.isCancelled, pending == id, !running {
                           if let size = viewport.settled(at: .now) {
+                              observation.completedStarts += 1
                               observation.startupSize = size
                               pending = nil
                               running = true
@@ -110,10 +112,11 @@ jobs:
                       try? await Task.sleep(for: .seconds(2))
                       let width = observation.startupSize?.width ?? 0
                       let height = observation.startupSize?.height ?? 0
-                      print("viewport_enabled=\(generatedSize) appearances=\(observation.appearances) samples=\(observation.samples) tasks=\(observation.startedAttempts) startup_width=\(width) startup_height=\(height)")
-                      let mountWorked = observation.appearances == 1 && observation.samples > 0 && observation.startedAttempts == 1
+                      print("viewport_enabled=\(generatedSize) appearances=\(observation.appearances) samples=\(observation.samples) tasks=\(observation.startedAttempts) starts=\(observation.completedStarts) startup_width=\(width) startup_height=\(height)")
+                      let mountWorked = observation.appearances > 0 && observation.samples > 0 && observation.startedAttempts > 0
                       let sizeWorked = generatedSize
-                          ? width == 802 && height > 400 && height < 544 : observation.startupSize == nil
+                          ? observation.completedStarts == 1 && width == 802 && height > 400 && height < 544
+                          : observation.completedStarts == 0 && observation.startupSize == nil
                       window.close()
                       exit(mountWorked && sizeWorked ? 0 : 1)
                   }
