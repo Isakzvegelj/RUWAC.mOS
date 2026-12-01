@@ -240,7 +240,7 @@
         "NativeRDP/src/transport.rs",
         "Tests/WorkspaceInventoryTests.swift"
       ],
-      "acceptance": "Queued clipboard replies, resize requests and input releases are scoped to their RDP connection attempt. A reconnect drops old commands and releases their queue budget. The attempt filter preserves deferred control commands across a display-generation change on the same connection while ordinary input still checks the display generation and focus epoch."
+      "acceptance": "Queued clipboard replies, resize requests and input releases are scoped to their RDP connection attempt. A reconnect drops old commands and releases their queue budget. The attempt filter preserves deferred control commands across a display-generation change on the same connection while ordinary input still checks the display generation and focus epoch. An authenticated generated peer drops its TCP transport three times. The worker must reconnect independently on each new transport and deliver its first and subsequent decoded frames at the last negotiated dimensions."
     },
     {
       "id": "MAC-WINDOWS",
