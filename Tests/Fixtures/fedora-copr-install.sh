@@ -1,12 +1,15 @@
 #!/bin/bash
-# Live RPM transaction in a disposable Fedora 44 Docker job.
+# Live RPM transaction in a disposable Fedora Docker job.
 set -euo pipefail
 
 [[ ${RUWAC_DISPOSABLE_FEDORA:-} == 1 && -f /.dockerenv && $(id -u) == 0 ]]
-[[ $# == 4 && $2 =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+[[ $# == 4 || $# == 5 ]]
+[[ $2 =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+fedora_release=${5:-44}
+[[ $fedora_release == 44 || $fedora_release == 45 ]]
 [[ ( $4 == upgrade && ( $3 == cli || $3 == desktop ) ) || ( $4 == install && $3 == cli ) ]]
 grep -qx 'ID=fedora' /etc/os-release
-grep -qx 'VERSION_ID=44' /etc/os-release
+grep -Fxq "VERSION_ID=$fedora_release" /etc/os-release
 [[ $(uname -m) == x86_64 ]]
 helper=$1
 expected=$2
@@ -19,7 +22,7 @@ packages=(ruwac)
 if [[ $scope == desktop ]]; then packages+=(ruwac-desktop); fi
 legacy_rpms=()
 for package in "${packages[@]}"; do
-    legacy_rpms+=("$package-$legacy-1.fc44")
+    legacy_rpms+=("$package-$legacy-1.fc$fedora_release")
 done
 scratch=$(mktemp -d)
 stage=setup
@@ -148,12 +151,12 @@ for package in "${packages[@]}"; do
 done
 stage=receipt
 dnf_version=$(dnf --version)
-python3 - "$legacy" "$expected" "${dnf_version%%$'\n'*}" "$scope" "$operation" "$preserved_terminals" "${packages[@]}" <<'PY'
+python3 - "$fedora_release" "$legacy" "$expected" "${dnf_version%%$'\n'*}" "$scope" "$operation" "$preserved_terminals" "${packages[@]}" <<'PY'
 import json
 import sys
-legacy, after, dnf, scope, operation, terminal_count, *packages = sys.argv[1:]
+fedora_release, legacy, after, dnf, scope, operation, terminal_count, *packages = sys.argv[1:]
 result = {
-    "status": "passed", "distribution": "fedora-44-x86_64", "operation": operation,
+    "status": "passed", "distribution": f"fedora-{fedora_release}-x86_64", "operation": operation,
     "dnf": dnf, "before": legacy if operation == "upgrade" else None, "after": after,
     "scope": scope, "packages": packages,
     "protected_package_state_and_elevated_query": True,

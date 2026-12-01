@@ -51,14 +51,21 @@ jobs:
           "$RUNNER_TEMP/validators/gitleaks" git . --config scripts/gitleaks.toml --log-opts=--all --no-banner --redact > "$RUNNER_TEMP/history.log" 2>&1 || { echo 'Git history secret scan failed. Inspect privately.'; exit 1; }
 
   fedora-copr:
-    name: Fedora 44 COPR ${{ matrix.operation }} (${{ matrix.scope }})
+    name: Fedora ${{ matrix.fedora.release }} COPR ${{ matrix.transaction.operation }} (${{ matrix.transaction.scope }})
     if: inputs.fedora_copr_version != ''
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        include:
+        fedora:
+          - release: 44
+            image: quay.io/fedora/fedora@sha256:af29a17808b9054b871db988171f0c6c6186306d5817bc2e60c3d257564634e4
+            artifact_prefix: fedora-copr
+          - release: 45
+            image: quay.io/fedora/fedora@sha256:d4eed00dd63f7975730f283eecf48401025802f2f1f2c5f584b3c5340196b550
+            artifact_prefix: fedora45-copr
+        transaction:
           - operation: install
             scope: cli
           - operation: upgrade
@@ -66,10 +73,11 @@ jobs:
           - operation: upgrade
             scope: desktop
     env:
-      FEDORA_IMAGE: quay.io/fedora/fedora@sha256:af29a17808b9054b871db988171f0c6c6186306d5817bc2e60c3d257564634e4
+      FEDORA_IMAGE: ${{ matrix.fedora.image }}
+      FEDORA_RELEASE: ${{ matrix.fedora.release }}
       EXPECTED_VERSION: ${{ inputs.fedora_copr_version }}
-      PACKAGE_SCOPE: ${{ matrix.scope }}
-      COPR_OPERATION: ${{ matrix.operation }}
+      PACKAGE_SCOPE: ${{ matrix.transaction.scope }}
+      COPR_OPERATION: ${{ matrix.transaction.operation }}
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
         with:
@@ -83,8 +91,8 @@ jobs:
             Tests/Fixtures/fedora-copr-terminals.py Tests/Fixtures/protocol.py Tests/Fixtures/tui_startup.py \
             Tests/Fixtures/primary/receiver.py |
             docker run --rm -i --platform linux/amd64 -e RUWAC_DISPOSABLE_FEDORA=1 "$FEDORA_IMAGE" \
-              /bin/bash -ec 'cd /tmp; tar -xf -; bash Tests/Fixtures/fedora-copr-install.sh App/Resources/RemoteRUWACSetup.sh "$1" "$2" "$3"' \
-              fixture "$EXPECTED_VERSION" "$PACKAGE_SCOPE" "$COPR_OPERATION" > "$RUNNER_TEMP/copr-result.json"
+              /bin/bash -ec 'cd /tmp; tar -xf -; bash Tests/Fixtures/fedora-copr-install.sh App/Resources/RemoteRUWACSetup.sh "$1" "$2" "$3" "$4"' \
+              fixture "$EXPECTED_VERSION" "$PACKAGE_SCOPE" "$COPR_OPERATION" "$FEDORA_RELEASE" > "$RUNNER_TEMP/copr-result.json"
           python3 -B - <<'PY'
           import hashlib
           import json
@@ -96,7 +104,8 @@ jobs:
           result = json.loads(receipt.read_bytes())
           if (result.get("status") != "passed" or result.get("after") != os.environ["EXPECTED_VERSION"]
                   or result.get("scope") != os.environ["PACKAGE_SCOPE"]
-                  or result.get("operation") != os.environ["COPR_OPERATION"]):
+                  or result.get("operation") != os.environ["COPR_OPERATION"]
+                  or result.get("distribution") != f"fedora-{os.environ['FEDORA_RELEASE']}-x86_64"):
               raise SystemExit("Unexpected Fedora COPR result.")
           result.update(
               source_commit=os.environ["GITHUB_SHA"],
@@ -113,7 +122,7 @@ jobs:
           PY
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: fedora-copr-${{ matrix.operation }}-${{ matrix.scope }}
+          name: ${{ matrix.fedora.artifact_prefix }}-${{ matrix.transaction.operation }}-${{ matrix.transaction.scope }}
           path: ${{ runner.temp }}/copr-result.json
           if-no-files-found: error
 
