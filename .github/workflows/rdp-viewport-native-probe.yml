@@ -9,7 +9,7 @@ permissions:
 
 jobs:
   viewport:
-    name: Run the single Dynamic RDP first-frame AppKit case on Intel
+    name: Observe the Dynamic RDP first-frame case in the AppKit suite on Intel
     runs-on: macos-15-intel
     timeout-minutes: 60
     steps:
