@@ -264,6 +264,8 @@ def verify(args, checkpoint):
     helpers = output / "helpers"
     mode = "--universal" if args.universal else "--native"
     run("helpers", ["bash", "Distribution/build-native-helpers.sh", str(helpers), mode], timeout=2400)
+    run("rdp-fixture-dependencies", ["cargo", "fetch", "--locked", "--target", rust_host,
+                                     "--manifest-path", "NativeRDP/Cargo.toml"])
     fixture_log = run("rdp-peer", ["bash", "NativeRDP/tests/build-loopback-fixture.sh", str(output)], timeout=1800)
     rdp_peer = Path(fixture_log.read_text().splitlines()[-1])
     if not rdp_peer.is_file() or not rdp_peer.is_relative_to(output):
