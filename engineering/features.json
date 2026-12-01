@@ -60,10 +60,15 @@
         "primary",
         "macOS"
       ],
-      "status": "partial",
+      "status": "fixture-verified",
       "tests": [
-        "Tests/WorkspaceShortcutTests.swift"
-      ]
+        "Tests/WorkspaceShortcutTests.swift",
+        "Tests/Fixtures/terminal_input.py",
+        "Tests/Fixtures/nested_mouse.py",
+        "Tests/Fixtures/nested_mouse_agent.c.txt",
+        "Tests/Fixtures/atomic_paste.py"
+      ],
+      "acceptance": "A generated application toggles mouse reporting. Bracketed paste passes literal prefix bytes to the child without detaching the TUI. Eleven checks from primary RW-006 exercise wheel history, drag selection, middle paste and mouse reporting in a normal shell, a mouse-aware process and an alternate-screen agent. The shell records the exact pasted argument. The RW-004 staging check verifies a single 1 MiB UTF-8 bracketed paste and refuses cross-connection, duplicate, malformed and expired commits without delivering extra input. The fixtures run against the packaged helper during native verification."
     },
     {
       "id": "C06",
@@ -72,11 +77,14 @@
         "primary",
         "macOS"
       ],
-      "status": "partial",
+      "status": "fixture-verified",
       "tests": [
         "NativeEngine/tests/macos-session.py",
-        "Tests/Fixtures/protocol.py"
-      ]
+        "Tests/Fixtures/protocol.py",
+        "Tests/Fixtures/terminal_input.py",
+        "Tests/Fixtures/checkpoint_consistency.py"
+      ],
+      "acceptance": "An abrupt SIGKILL of the TUI preserves the generated receiver PID, pane and byte stream through reattachment. The RW-001 checkpoint fixture verifies per-pane isolation, alternate and primary history, resize, process identity while live, inert restoration and removal of a closed pane. Both fixtures run against the packaged helper during native verification."
     },
     {
       "id": "C07",
@@ -115,8 +123,10 @@
       ],
       "status": "fixture-verified",
       "tests": [
-        "Tests/DraftImageTests.swift"
-      ]
+        "Tests/DraftImageTests.swift",
+        "Tests/Fixtures/image_stage.py"
+      ],
+      "acceptance": "Exercise direct, SSH and nested draft delivery with a generated provider compiled using the developer directory selected for native verification."
     },
     {
       "id": "C10",
@@ -137,11 +147,14 @@
         "primary",
         "macOS"
       ],
-      "status": "partial",
+      "status": "fixture-verified",
       "tests": [
         "NativeEngine/tests/macos-session.py",
-        "Tests/Fixtures/client_focus.py"
-      ]
+        "Tests/Fixtures/client_focus.py",
+        "Tests/Fixtures/terminal_input.py",
+        "Tests/Fixtures/multiplexer_commands.py"
+      ],
+      "acceptance": "The real TUI creates and navigates windows, sends a literal prefix to the selected child and detaches without ending it. The five primary RW-003 groups also verify exact Screen and tmux-style command targets, literal input, buffer operations, pane and window control, and preservation of the original daemon and PTY. The compatibility lane repeats those commands against the pinned previous Mac engine."
     },
     {
       "id": "TUI-NESTED-WHEEL-STYLED-HISTORY",
@@ -156,6 +169,19 @@
         "NativeEngine/crates/ruwac-term/src/lib.rs"
       ],
       "acceptance": "The packaged TUI shows retained foreground, background and bold on a previously offscreen row without styling the plain neighbor. Engine tests protect canonical text, page progress and newer retained styles under the style budget."
+    },
+    {
+      "id": "TUI-RENDER-PALETTE",
+      "capability": "Compact terminal rendering reuses identical adjacent cells",
+      "platforms": [
+        "primary",
+        "macOS"
+      ],
+      "status": "fixture-verified",
+      "tests": [
+        "NativeEngine/crates/ruwac-term/src/lib.rs"
+      ],
+      "acceptance": "Adjacent repeats and later repeats reuse the same palette indices. Changes to combining text or underline color keep distinct entries. Expansion matches the plain render and a restored checkpoint retains the same cells."
     },
     {
       "id": "MAC-SSH",
@@ -217,8 +243,10 @@
       "status": "fixture-verified",
       "tests": [
         "NativeRDP/tests/loopback.py",
+        "NativeRDP/src/transport.rs",
         "Tests/WorkspaceInventoryTests.swift"
-      ]
+      ],
+      "acceptance": "Queued clipboard replies, resize requests and input releases are scoped to their RDP connection attempt. A reconnect drops old commands and releases their queue budget. The attempt filter preserves deferred control commands across a display-generation change on the same connection while ordinary input still checks the display generation and focus epoch."
     },
     {
       "id": "MAC-WINDOWS",
@@ -276,6 +304,7 @@
         "macOS"
       ],
       "status": "partial",
+      "acceptance": "Move the same live terminal and Dynamic RDP session between physical displays with different backing scales. Verify generated document hit testing, remote redraw and pointer targeting at both scales.",
       "tests": [
         "Tests/TerminalLinksTests.swift",
         "Tests/RDPCanvasTests.swift",
@@ -294,7 +323,7 @@
         "Tests/FileTransferPickerTests.swift",
         "NativeFiles/tests/loopback.py"
       ],
-      "acceptance": "Native file Open and Save sheets remain tied to the owning workspace. If AppKit cannot create an Open panel, report the failure and preserve the workspace."
+      "acceptance": "Native file Open and Save sheets remain tied to the owning workspace. If AppKit cannot create an Open panel, report the failure and preserve the workspace. Compare hosted Intel behavior on the default and alternate macOS builds using the full native suite."
     },
     {
       "id": "MAC-ACCESSIBILITY",
@@ -303,6 +332,7 @@
         "macOS"
       ],
       "status": "partial",
+      "acceptance": "Verify VoiceOver navigation and live terminal text, remote canvas identity, keyboard-driven Files sheets and focus restoration on a physical Mac.",
       "tests": [
         "Tests/TerminalAccessibilityTests.swift",
         "Tests/RDPCanvasTests.swift",
@@ -325,10 +355,12 @@
         "macOS"
       ],
       "status": "partial",
+      "dependency_checks": ["Package.resolved", ".github/workflows/verification.yml"],
       "tests": [
         "scripts/verify-macos.py",
         "Distribution/package-app.sh"
-      ]
+      ],
+      "acceptance": "Hosted verification can exercise the full native suite on the standard macOS 15 and macOS 26 images for Apple silicon and Intel and the Xcode 27 image on macOS 27 for Apple silicon. A manual run can select just Apple silicon or just Intel to obtain independent native evidence using a different runner image. Archive and signing acceptance records bind the executing architecture."
     },
     {
       "id": "MAC-REAL-HOST",
@@ -350,6 +382,19 @@
         "Tests/MachineSidebarTests.swift",
         "Tests/WorkspaceShortcutTests.swift"
       ]
+    },
+    {
+      "id": "MAC-WEB-PREVIEW",
+      "capability": "Web Preview forwards to a remote loopback port and preserves the replacement tunnel during reconnect",
+      "platforms": [
+        "macOS"
+      ],
+      "status": "partial",
+      "tests": [
+        "Tests/PreviewTunnelTests.swift",
+        "Tests/Fixtures/workspace-endpoints.py"
+      ],
+      "acceptance": "An isolated HTTP service behind host-key-pinned OpenSSH verifies loopback forwarding and cancellation of an earlier request during reconnect. The fixture binds numeric loopback without name resolution and publishes readiness after a real authenticated SSH command. Startup failures identify the setup phase. External endpoints and browser handoff require separate acceptance."
     }
   ]
 }

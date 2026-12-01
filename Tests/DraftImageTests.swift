@@ -30,7 +30,11 @@ struct DraftImageTests {
         let provider = root.appending(path: "codex")
         let sourceCode = root.appending(path: "fixture.c")
         try Self.providerSource.write(to: sourceCode, atomically: true, encoding: .utf8)
-        let compiler = SSHCommand(executable: "/usr/bin/xcrun", timeout: 30)
+        var compiler = SSHCommand(executable: "/usr/bin/xcrun", timeout: 30)
+        // The hosted XCTest process can use a different toolchain than the runner default.
+        if let developerDir = ProcessInfo.processInfo.environment["RUWAC_FIXTURE_DEVELOPER_DIR"] {
+            compiler.environment["DEVELOPER_DIR"] = developerDir
+        }
         _ = try await compiler.run(["clang", sourceCode.path, "-o", provider.path], input: nil)
         let transcript = root.appending(path: "input-log")
         let route = try await openDraft(provider, transcript: transcript, footer: "GPT-5 ready", engine: engine)
