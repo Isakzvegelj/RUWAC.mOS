@@ -18,6 +18,9 @@ import uuid
 import tui_startup
 
 
+MAX_FRAME_BYTES = 1_048_576
+
+
 def exact(stream, size):
     result = bytearray()
     while len(result) < size:
@@ -35,7 +38,7 @@ def send_frame(stream, payload):
 
 def read_frame(stream):
     count = struct.unpack(">I", exact(stream, 4))[0]
-    assert 0 < count <= 1_048_576
+    assert 0 < count <= MAX_FRAME_BYTES
     return json.loads(exact(stream, count))
 
 
@@ -193,6 +196,48 @@ def verify_listener_ownership(cli, env, endpoint, request, daemon):
     assert request("health")["pid"] == daemon.pid
 
 
+def response_matches(expected, actual):
+    if isinstance(expected, dict):
+        return isinstance(actual, dict) and all(
+            key in actual and response_matches(value, actual[key])
+            for key, value in expected.items()
+        )
+    return type(expected) is type(actual) and expected == actual
+
+
+def verify_primary_wire_vectors(endpoint):
+    vectors = Path(__file__).with_name("primary") / "protocol-v0.json"
+    cases = json.loads(vectors.read_text(encoding="utf-8"))["cases"]
+    assert len({case["id"] for case in cases}) == len(cases) > 0
+    with Client(endpoint) as peer:
+        for case in cases:
+            frame = bytes.fromhex(case["frame_hex"])
+            size = struct.unpack(">I", frame[:4])[0]
+            assert size == len(frame) - 4 and 0 < size <= MAX_FRAME_BYTES, case["id"]
+            assert json.loads(frame[4:]) == case["request"], case["id"]
+            peer.stream.sendall(frame)
+            reply = read_reply(peer.stream, case["request"]["id"])
+            assert response_matches(case["response"], reply), case["id"]
+    print(f"Primary protocol v0: {len(cases)} wire vectors passed")
+
+
+def verify_request_frame_limit(endpoint, expected_pid):
+    request = json.dumps({"version": 0, "id": "max-frame", "method": "health", "params": {}}).encode()
+    # JSON whitespace fills the frame without changing the health request.
+    payload = request.ljust(MAX_FRAME_BYTES, b" ")
+    with Client(endpoint) as peer:
+        peer.stream.sendall(struct.pack(">I", len(payload)) + payload)
+        reply = read_reply(peer.stream, "max-frame")
+        assert reply["result"]["pid"] == expected_pid
+        assert peer.call("health")["pid"] == expected_pid
+
+    for size in (0, MAX_FRAME_BYTES + 1):
+        with Client(endpoint) as peer:
+            # The daemon must close on the size header without waiting for a body.
+            peer.stream.sendall(struct.pack(">I", size))
+            assert peer.stream.recv(1) == b"", f"Frame of {size} bytes was not refused"
+
+
 def verify(binary):
     receiver = Path(__file__).parent / "primary/receiver.py"
     temporary_root = "/private/tmp" if sys.platform == "darwin" else None
@@ -212,13 +257,10 @@ def verify(binary):
         try:
             eventually(lambda: endpoint.exists() and request("health")["ok"])
             verify_listener_ownership(cli, env, endpoint, request, engine)
-            request("health", version=1, error="VERSION")
-            with socket.socket(socket.AF_UNIX) as stream:
-                stream.settimeout(6)
-                stream.connect(str(endpoint))
-                stream.sendall(struct.pack(">I", 0))
-                assert stream.recv(1) == b""
-            print("C07 private socket and lock ownership, duplicate daemon refusal, frame length and version rejection")
+            verify_primary_wire_vectors(endpoint)
+            verify_request_frame_limit(endpoint, engine.pid)
+            assert request("health")["pid"] == engine.pid
+            print("C07 private socket and lock, duplicate start refusal, exact 1 MiB request boundary and version rejection")
 
             created = request("session.create", {
                 "name": "Mac protocol fixture",

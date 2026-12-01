@@ -14,6 +14,11 @@
     "spec/RUWAC_TERMINAL_CONNECTION_ACCEPTANCE.md": "1290e4b29f814534629017db86eaf0c0bafecac4b88da9d060d7915c3be6a4df"
   },
   "fixtures": {
+    "Tests/Fixtures/primary/protocol-v0.json": {
+      "upstream_commit": "9c2d9d5d2f36be7cc9a9a73afbdd97a6baf58a07",
+      "upstream_path": "engineering/fixtures/protocol-v0.json",
+      "sha256": "b593210e93b1dcdf6bfc20f59654575522a4d386756414481a5bfe4600772dff"
+    },
     "Tests/Fixtures/primary/receiver.py": {
       "upstream_path": "ruwac/tests/fixtures/receiver.py",
       "sha256": "7ed86ac0bc02a8d9211d153246f8d35924eb8284ce2cba79cc934f678eba635d"
@@ -24,7 +29,7 @@
     "scripts/test-privacy-check.py": "Unchanged primary synthetic privacy tests.",
     "scripts/gitleaks.toml": "Unchanged primary scanner configuration.",
     "Tests/Fixtures/tui_startup.py": "Port primary acceptance spike C02 to Darwin terminal ioctls and the existing shared protocol fixture. Retain 100 starts, timed byte injection, detach and SIGTERM, and terminal restoration assertions.",
-    "Tests/Fixtures/protocol.py": "Observe literal bytes before Enter, verify five independent complete writes and conflicting retries, match a pending capture wait, refuse a duplicate start while preserving the original private listener, track the live PTY through subscription disconnect and reconnect, and run primary C10 on a same-user connection closed without reading the shutdown reply.",
+    "Tests/Fixtures/protocol.py": "Observe literal bytes before Enter, verify five independent complete writes and conflicting retries, match a pending capture wait, refuse a duplicate start while preserving the original private listener, track the live PTY through subscription disconnect and reconnect, and run primary C10 on a same-user connection closed without reading the shutdown reply. Replay the pinned primary protocol v0 wire vectors on one connection and check the exact 1 MiB request boundary.",
     "Tests/Fixtures/image_stage.py": "Port the primary C09 synthetic 2 by 2 PNG fixture and verify private file ownership, exact bytes and refusal cleanup against the packaged CLI.",
     "Tests/Fixtures/client_focus.py": "Run all ten checks from primary ruwac/tests/integration/client_focus.py using the Mac adapter\u2019s framed client, pinned receiver and private runtime, config and checkpoint paths.",
     "Tests/Fixtures/styled_history.py": "Port TUI-NESTED-WHEEL-STYLED-HISTORY from ruwac/tests/integration/screen_copy.py using the Mac framed client and private Darwin-compatible Unix sockets. Retain the offscreen fixture, wheel events, truecolor, indexed background, bold and unstyled-neighbor assertions.",
