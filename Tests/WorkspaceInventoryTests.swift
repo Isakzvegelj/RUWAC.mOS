@@ -189,10 +189,17 @@ struct WorkspaceInventoryTests {
 
     @Test(.enabled(if: ProcessInfo.processInfo.environment["RUWAC_DYNAMIC_RDP_FIXTURE"] != nil))
     func startsDynamicRemoteDesktopAtItsAllocatedViewport() async throws {
+        for (portIndex, mounting) in ["ordered", "layout", "key"].enumerated() {
+            try await observeDynamicViewport(mounting: mounting, portIndex: portIndex)
+        }
+    }
+
+    private func observeDynamicViewport(mounting: String, portIndex: Int) async throws {
         let env = ProcessInfo.processInfo.environment
         let fixture = URL(filePath: try #require(env["RUWAC_DYNAMIC_RDP_FIXTURE"]))
         let ports = try JSONDecoder().decode(RDPFixturePorts.self, from: Data(contentsOf: fixture))
-        let port = try #require(ports.ports.first)
+        try #require(ports.ports.indices.contains(portIndex))
+        let port = ports.ports[portIndex]
         let preferences = URL(filePath: try #require(env["RUWAC_WINDOW_FIXTURE_PLIST"]))
         let values = try PropertyListDecoder().decode([String: Data].self, from: Data(contentsOf: preferences))
         let data = try #require(values["mac-machines-v1"])
@@ -214,9 +221,12 @@ struct WorkspaceInventoryTests {
 
         let worker = RDPWorker()
         var credentialReads = 0
+        var events: [String] = []
         let workspace = RemoteDesktopWorkspace(machine: machine, active: false, worker: worker, readServicePassword: { _, _ in
             credentialReads += 1
             return "generated-local-only"
+        }, traceStartup: { event in
+            if events.count < 24 { events.append(event) }
         }) { _ in
             Issue.record("The fixture certificate should already be pinned.")
         }
@@ -224,9 +234,12 @@ struct WorkspaceInventoryTests {
         let window = NSWindow(contentRect: bounds, styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         let hosting = NSHostingView(rootView: workspace)
+        if mounting != "ordered" { hosting.frame = bounds }
         window.contentView = hosting
         window.setContentSize(bounds.size)
-        window.orderFront(nil)
+        if mounting == "key" { window.makeKeyAndOrderFront(nil) }
+        else { window.orderFront(nil) }
+        if mounting != "ordered" { hosting.layoutSubtreeIfNeeded() }
         defer { worker.close(); window.close() }
 
         func startupValue<T>(_ stage: String, _ read: () -> T?) async -> T? {
@@ -244,7 +257,8 @@ struct WorkspaceInventoryTests {
                     "Credential reads \(credentialReads). Attempted \(worker.attemptedConnection).",
                     "Phase \(phase). Certificate offered \(certificateOffered). Decoded updates \(worker.decodedUpdates).",
                 ].joined(separator: " ")
-                Issue.record("Dynamic RDP fixture did not reach \(stage). \(state)")
+                let trace = events.joined(separator: " | ")
+                Issue.record("RDPLifecycle \(mounting) failed awaiting \(stage). \(state) Trace [\(trace)]")
                 return nil
             }
         }
@@ -257,6 +271,8 @@ struct WorkspaceInventoryTests {
         #expect(allocated.width != 1_280)
         #expect(image.width == allocated.width)
         #expect(image.height == allocated.height)
+        let trace = events.joined(separator: " | ")
+        print("RDPLifecycle \(mounting) observed frame \(image.width)x\(image.height) with \(credentialReads) credential read(s). Trace [\(trace)]")
     }
 
     @Test(.enabled(if: ProcessInfo.processInfo.environment["RUWAC_WINDOW_FIXTURE_PLIST"] != nil))

@@ -19,6 +19,7 @@ struct RemoteDesktopWorkspace: View {
     let saveTrust: (String?) -> Void
 
     let worker: RDPWorker
+    private let traceStartup: (String) -> Void
     private let readServicePassword: (Machine, RDPPreferences) throws -> String?
     @State private var settings: RDPPreferences
     @State private var password = ""
@@ -43,12 +44,14 @@ struct RemoteDesktopWorkspace: View {
 
     init(machine: Machine, active: Bool, autoConnect: Bool = true, worker: RDPWorker,
          readServicePassword: @escaping (Machine, RDPPreferences) throws -> String? = RDPKeychain.servicePassword(for:settings:),
+         traceStartup: @escaping (String) -> Void = { _ in },
          saveTrust: @escaping (String?) -> Void) {
         self.machine = machine
         self.active = active
         self.autoConnect = autoConnect
         self.worker = worker
         self.readServicePassword = readServicePassword
+        self.traceStartup = traceStartup
         self.saveTrust = saveTrust
         _settings = State(initialValue: machine.profile.rdp)
     }
@@ -61,11 +64,13 @@ struct RemoteDesktopWorkspace: View {
                 viewportContent(height: geometry.size.height)
                     .frame(width: geometry.size.width, height: geometry.size.height)
                     .onChange(of: RDPViewportSize(geometry.size), initial: true) { _, size in
+                        traceStartup(size.map { "sample \($0.width)x\($0.height)" } ?? "sample unavailable")
                         viewport.record(size, at: .now)
                     }
             }
         }
         .onAppear {
+            traceStartup("appear initialized=\(initialized) automatic=\(autoConnect) attempted=\(worker.attemptedConnection)")
             refreshSelectionProfile()
             guard !initialized else { return }
             initialized = true
@@ -78,6 +83,7 @@ struct RemoteDesktopWorkspace: View {
         .task(id: pendingConnection?.id) { await connectWhenSized() }
         .onChange(of: settings) { _, current in
             if let pendingConnection, pendingConnection.settings != current {
+                traceStartup("settings cancelled request")
                 self.pendingConnection = nil
             }
         }
@@ -111,6 +117,7 @@ struct RemoteDesktopWorkspace: View {
         }
         .onChange(of: worker.phase) { _, _ in updateSelectionRelay() }
         .onDisappear {
+            traceStartup("disappear")
             pendingConnection = nil
             viewport.record(nil, at: .now)
             worker.selectionRelay.stop()
@@ -296,6 +303,7 @@ struct RemoteDesktopWorkspace: View {
         if settings.display == .dynamic {
             pendingConnection = PendingConnection(settings: settings, useSavedCredentials: usingSavedCredentials,
                                                   savedProfile: savedProfile)
+            traceStartup("dynamic request")
         } else if !usingSavedCredentials || loadInitialCredentials() {
             startConnection()
         }
@@ -311,21 +319,28 @@ struct RemoteDesktopWorkspace: View {
         if current?.profile.rdp != original.profile.rdp
             || current?.groupCredentials?.rdpSource != original.groupCredentials?.rdpSource
             || current?.groupCredentials?.rdpIssue != original.groupCredentials?.rdpIssue {
+            traceStartup("saved profile cancelled request")
             pendingConnection = nil
         }
     }
 
     @MainActor private func connectWhenSized() async {
-        guard let request = pendingConnection else { return }
+        guard let request = pendingConnection else {
+            traceStartup("task without request")
+            return
+        }
+        traceStartup("task with request")
         let deadline = ContinuousClock.now + .seconds(15)
         while !Task.isCancelled, pendingConnection?.id == request.id, settings == request.settings, !worker.isRunning {
             let now = ContinuousClock.now
             if now >= deadline {
+                traceStartup("request deadline")
                 pendingConnection = nil
                 issue = "The workspace size is unavailable. Reconnect to try again."
                 return
             }
             if let size = viewport.settled(at: now) {
+                traceStartup("settled \(size.width)x\(size.height)")
                 pendingConnection = nil
                 if !request.useSavedCredentials || loadInitialCredentials() {
                     startConnection(viewport: size)
@@ -333,8 +348,13 @@ struct RemoteDesktopWorkspace: View {
                 return
             }
             do { try await Task.sleep(for: .milliseconds(25)) }
-            catch { return }
+            catch {
+                traceStartup("task cancelled while waiting")
+                return
+            }
         }
+        let stillPending = pendingConnection?.id == request.id
+        traceStartup("task ended cancelled=\(Task.isCancelled) pending=\(stillPending) matching=\(settings == request.settings) running=\(worker.isRunning)")
         if pendingConnection?.id == request.id { pendingConnection = nil }
     }
 

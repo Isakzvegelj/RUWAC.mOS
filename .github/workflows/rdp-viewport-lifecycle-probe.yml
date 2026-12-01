@@ -1,0 +1,60 @@
+name: Dynamic RDP window lifecycle diagnostic
+
+on:
+  push:
+    branches: [readiness/rdp-viewport-lifecycle-probe]
+
+permissions:
+  contents: read
+
+jobs:
+  viewport:
+    name: Observe three Dynamic RDP window mounts on Intel
+    runs-on: macos-15-intel
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Require exact candidate and diagnostic inputs
+        run: |
+          baseline=aaf9ce229641103da3c96295b2312523005b78cf
+          test "$(uname -m)" = x86_64
+          git merge-base --is-ancestor "$baseline" HEAD
+          expected=$(printf '%s\n' .github/workflows/rdp-viewport-lifecycle-probe.yml App/RemoteDesktopWorkspace.swift Tests/WorkspaceInventoryTests.swift scripts/public-files.py scripts/verify-macos.py)
+          test "$(git diff --name-only "$baseline" HEAD)" = "$expected"
+          git show -s --format=%H%n%T HEAD
+          sw_vers
+      - name: Prepare the known Xcode and native tools
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: 1
+        run: |
+          developer_dir=/Applications/Xcode_26.3.app/Contents/Developer
+          test -x "$developer_dir/usr/bin/xcodebuild"
+          export DEVELOPER_DIR="$developer_dir"
+          xcodebuild -version
+          xcodebuild -downloadComponent MetalToolchain
+          brew install xcodegen rsync
+          printf '%s/bin\n' "$(brew --prefix rsync)" >> "$GITHUB_PATH"
+          printf 'DEVELOPER_DIR=%s\n' "$DEVELOPER_DIR" >> "$GITHUB_ENV"
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+      - name: Run generated loopback AppKit diagnostic
+        id: viewport
+        run: |
+          swiftc -swift-version 6 -parse App/{RDPCanvas,RDPViewportSize,RemoteDesktopWorkspace}.swift Tests/WorkspaceInventoryTests.swift
+          set +e
+          python3 -B scripts/verify-macos.py "$RUNNER_TEMP/viewport-probe" --expect-arch x86_64 --show-failures
+          result=$?
+          if test -f "$RUNNER_TEMP/viewport-probe/app-tests.log"; then
+              grep -E 'RDPLifecycle (ordered|layout|key) (observed frame|failed awaiting)' "$RUNNER_TEMP/viewport-probe/app-tests.log" || true
+          fi
+          exit "$result"
+      - name: Upload the targeted diagnostic receipt
+        if: ${{ !cancelled() && (steps.viewport.outcome == 'success' || steps.viewport.outcome == 'failure') }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: rdp-viewport-native-probe
+          path: ${{ runner.temp }}/viewport-probe/receipt.json
+          if-no-files-found: warn
