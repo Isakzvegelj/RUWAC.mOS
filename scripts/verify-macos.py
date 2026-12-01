@@ -76,6 +76,9 @@ def print_xctest_crashes(results, output, started):
 
 def verify(args):
     os.umask(0o077)
+    compatibility = {name: path for name, path in (("older-engine", args.older_engine),
+                                                   ("previous-engine", args.previous_engine)) if path is not None}
+    compatibility_hashes = {name: hash_file(path) for name, path in compatibility.items()}
     output = args.output.resolve()
     if output.is_relative_to(ROOT):
         raise ValueError("Use a fresh evidence directory outside the source checkout.")
@@ -325,7 +328,10 @@ def verify(args):
         if hash_file(unpacked / "RUWAC.app" / binary.relative_to(app)) != hash_file(binary):
             raise RuntimeError("Archive changed an executable.")
 
+    if any(hash_file(path) != compatibility_hashes[name] for name, path in compatibility.items()):
+        raise RuntimeError("A compatibility executable changed during verification.")
     receipt = {
+        "compatibility_executables_sha256": compatibility_hashes,
         "schema": 1, "source_commit": commit, "source_tree": tree, "source_archive_sha256": hash_file(snapshot),
         "upstream_commit": upstream["commit"], "upstream_product_version": upstream["product_version"],
         "contract_revision": upstream["contract_revision"], "mac_port_version": version,

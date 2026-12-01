@@ -6,6 +6,10 @@ on:
     branches: [main]
   workflow_dispatch:
     inputs:
+      compatibility:
+        description: Build pinned historical engines and run coexistence checks
+        type: boolean
+        default: false
       arm_runner:
         description: GitHub-hosted Apple silicon macOS image
         type: choice
@@ -65,6 +69,7 @@ jobs:
           python3 -B scripts/test-package-verification.py
           python3 -B scripts/test-install-verification.py
           python3 -B scripts/public-files.py --tracked
+          python3 -B scripts/test-compatibility-engines.py
           python3 -B scripts/privacy-check.py --outgoing "$EVENT_BASE"
           RUWAC_GITLEAKS="$RUNNER_TEMP/validators/gitleaks" python3 -B scripts/test-privacy-check.py
           "$RUNNER_TEMP/validators/actionlint" -shellcheck= -pyflakes=
@@ -87,6 +92,7 @@ jobs:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
         with:
           persist-credentials: false
+          fetch-depth: ${{ inputs.compatibility && '0' || '1' }}
       - name: Select Xcode 26.3 on macOS 15
         if: (matrix.architecture == 'x86_64' && inputs.intel_runner == 'macos-15-intel') ||
           (matrix.architecture == 'arm64' && inputs.arm_runner == 'macos-15')
@@ -105,15 +111,34 @@ jobs:
           xcodebuild -downloadComponent MetalToolchain
           rustup toolchain install stable --profile minimal --component clippy --component rustfmt
           rustup default stable
+      - name: Build historical routing fixtures
+        id: compatibility_build
+        if: inputs.compatibility
+        run: python3 -B scripts/build-compatibility-engines.py "$RUNNER_TEMP/compatibility"
       - name: Run native verification
         env:
           EXPECTED_ARCH: ${{ matrix.architecture }}
-        run: python3 -B scripts/verify-macos.py "$RUNNER_TEMP/verification" --expect-arch "$EXPECTED_ARCH" --lint --show-failures
+          COMPATIBILITY: ${{ inputs.compatibility }}
+        run: |
+          options=()
+          if [[ "$COMPATIBILITY" == true ]]; then
+            options+=(--older-engine "$RUNNER_TEMP/compatibility/older-engine/ruwac")
+            options+=(--previous-engine "$RUNNER_TEMP/compatibility/previous-engine/ruwac")
+          fi
+          python3 -B scripts/verify-macos.py "$RUNNER_TEMP/verification" --expect-arch "$EXPECTED_ARCH" --lint --show-failures "${options[@]}"
       - name: Upload the verification receipt
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: verification-${{ matrix.architecture }}
           path: ${{ runner.temp }}/verification/receipt.json
+          if-no-files-found: error
+
+      - name: Upload historical engine provenance
+        if: ${{ !cancelled() && inputs.compatibility && steps.compatibility_build.outcome == 'success' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: compatibility-${{ matrix.architecture }}
+          path: ${{ runner.temp }}/compatibility/compatibility.json
           if-no-files-found: error
 
   advisories:
