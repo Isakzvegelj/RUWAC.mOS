@@ -80,6 +80,7 @@ def required_app_tests(args):
         "FileTransferPickerTests/revealsOnlyVerifiedLocalDownloads",
         "WorkspaceInventoryTests/opensSavedLayoutWithTheSameAuthenticatedRDPAndFilesViews",
         "SSHKeyAuthorizationTests/authorizesOnlyTheReviewedKeyThroughRealOpenSSH",
+        "DraftImageTests/attachesToLocalSSHAndNestedDraftsThroughTheGuardedRoutes",
         "PrimaryRelayTests/deliversOnlyTheConfirmedMousePairToTheAuthenticatedRDPServer",
         "WorkspaceInventoryTests/reparentsAnAttachedTerminalWithoutRestartingItsProcess",
         "WorkspaceInventoryTests/movesASizingControllerWithoutChangingItsAttachedClient",
