@@ -1,6 +1,6 @@
 # Native Mac engineering contract
 
-This contract applies the primary RUWAC engineering rules from [the pinned public source](upstream.json). It is usable from a local clone. The local [feature register](features.json) carries primary C01–C11 identifiers and Mac extension IDs, test references, evidence boundaries and pending checks.
+This contract applies the primary RUWAC engineering rules from [the pinned public source](upstream.json). It is usable from a local clone. The local [feature register](features.json) carries primary C01–C11 identifiers and Mac extension IDs, test references, evidence boundaries and pending checks. The public inventory check refuses duplicate keys in the feature register and upstream manifest.
 
 ## Common invariants
 

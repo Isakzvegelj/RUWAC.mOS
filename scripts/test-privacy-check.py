@@ -4,6 +4,7 @@ import importlib.util
 import json
 import os
 import random
+from runpy import run_path
 import string
 import subprocess
 from pathlib import Path
@@ -82,6 +83,20 @@ class PrivacyTests(unittest.TestCase):
             path.chmod(0o600)
             with self.assertRaises(ValueError):
                 privacy.private_terms(root, path)
+
+
+class EngineeringInventoryTests(unittest.TestCase):
+    def test_feature_register_refuses_shadowed_acceptance(self):
+        read = run_path(str(Path(__file__).with_name("public-files.py")))["read_engineering_json"]
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp, "features.json")
+            good = '{"features":[{"id":"generated","acceptance":"one condition"}]}'
+            path.write_text(good)
+            self.assertEqual(read(path)["features"][0]["acceptance"], "one condition")
+            path.write_text(good.replace('"acceptance":"one condition"',
+                                         '"acceptance":"one condition","acceptance":"shadowed"'))
+            with self.assertRaisesRegex(ValueError, "duplicate JSON key"):
+                read(path)
 
 
 class OutgoingHistoryTests(unittest.TestCase):
