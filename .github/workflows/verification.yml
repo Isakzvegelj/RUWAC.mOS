@@ -6,6 +6,14 @@ on:
     branches: [main]
   workflow_dispatch:
     inputs:
+      universal:
+        description: Verify both slices of the development archive on Apple silicon
+        type: boolean
+        default: false
+      universal_intel:
+        description: Verify both slices of the development archive on Intel
+        type: boolean
+        default: false
       compatibility:
         description: Build pinned historical engines and run coexistence checks
         type: boolean
@@ -87,7 +95,7 @@ jobs:
       (inputs.arm_runner == 'xcode-27' && 'xcode-27' || inputs.arm_runner == 'macos-15' && 'macos-15' || 'macos-26') ||
       (inputs.intel_runner == 'macos-15-intel' && 'macos-15-intel' || 'macos-26-intel') }}
     # Cold Intel builds reached Xcode tests at minute 36 in CI.
-    timeout-minutes: ${{ matrix.architecture == 'x86_64' && 90 || 50 }}
+    timeout-minutes: ${{ matrix.architecture == 'x86_64' && (inputs.universal_intel && 120 || 90) || (inputs.universal && 75 || 50) }}
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
         with:
@@ -111,6 +119,11 @@ jobs:
           xcodebuild -downloadComponent MetalToolchain
           rustup toolchain install stable --profile minimal --component clippy --component rustfmt
           rustup default stable
+      - name: Install the complementary Rust target for the universal archive
+        if: (matrix.architecture == 'arm64' && inputs.universal) || (matrix.architecture == 'x86_64' && inputs.universal_intel)
+        env:
+          CROSS_TARGET: ${{ matrix.architecture == 'arm64' && 'x86_64-apple-darwin' || 'aarch64-apple-darwin' }}
+        run: rustup target add "$CROSS_TARGET"
       - name: Build historical routing fixtures
         id: compatibility_build
         if: inputs.compatibility
@@ -119,8 +132,12 @@ jobs:
         env:
           EXPECTED_ARCH: ${{ matrix.architecture }}
           COMPATIBILITY: ${{ inputs.compatibility }}
+          UNIVERSAL: ${{ (matrix.architecture == 'arm64' && inputs.universal) || (matrix.architecture == 'x86_64' && inputs.universal_intel) }}
         run: |
           options=()
+          if [[ "$UNIVERSAL" == true ]]; then
+            options+=(--universal)
+          fi
           if [[ "$COMPATIBILITY" == true ]]; then
             options+=(--older-engine "$RUNNER_TEMP/compatibility/older-engine/ruwac")
             options+=(--previous-engine "$RUNNER_TEMP/compatibility/previous-engine/ruwac")
