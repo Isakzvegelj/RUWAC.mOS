@@ -18,6 +18,9 @@ import uuid
 import tui_startup
 
 
+MAX_FRAME_BYTES = 1_048_576
+
+
 def exact(stream, size):
     result = bytearray()
     while len(result) < size:
@@ -35,7 +38,7 @@ def send_frame(stream, payload):
 
 def read_frame(stream):
     count = struct.unpack(">I", exact(stream, 4))[0]
-    assert 0 < count <= 1_048_576
+    assert 0 < count <= MAX_FRAME_BYTES
     return json.loads(exact(stream, count))
 
 
@@ -193,6 +196,23 @@ def verify_listener_ownership(cli, env, endpoint, request, daemon):
     assert request("health")["pid"] == daemon.pid
 
 
+def verify_request_frame_limit(endpoint, expected_pid):
+    request = json.dumps({"version": 0, "id": "max-frame", "method": "health", "params": {}}).encode()
+    # JSON whitespace fills the frame without changing the health request.
+    payload = request.ljust(MAX_FRAME_BYTES, b" ")
+    with Client(endpoint) as peer:
+        peer.stream.sendall(struct.pack(">I", len(payload)) + payload)
+        reply = read_reply(peer.stream, "max-frame")
+        assert reply["result"]["pid"] == expected_pid
+        assert peer.call("health")["pid"] == expected_pid
+
+    for size in (0, MAX_FRAME_BYTES + 1):
+        with Client(endpoint) as peer:
+            # The daemon must close on the size header without waiting for a body.
+            peer.stream.sendall(struct.pack(">I", size))
+            assert peer.stream.recv(1) == b"", f"Frame of {size} bytes was not refused"
+
+
 def verify(binary):
     receiver = Path(__file__).parent / "primary/receiver.py"
     temporary_root = "/private/tmp" if sys.platform == "darwin" else None
@@ -213,12 +233,9 @@ def verify(binary):
             eventually(lambda: endpoint.exists() and request("health")["ok"])
             verify_listener_ownership(cli, env, endpoint, request, engine)
             request("health", version=1, error="VERSION")
-            with socket.socket(socket.AF_UNIX) as stream:
-                stream.settimeout(6)
-                stream.connect(str(endpoint))
-                stream.sendall(struct.pack(">I", 0))
-                assert stream.recv(1) == b""
-            print("C07 private socket and lock ownership, duplicate daemon refusal, frame length and version rejection")
+            verify_request_frame_limit(endpoint, engine.pid)
+            assert request("health")["pid"] == engine.pid
+            print("C07 private socket and lock, duplicate start refusal, exact 1 MiB request boundary and version rejection")
 
             created = request("session.create", {
                 "name": "Mac protocol fixture",

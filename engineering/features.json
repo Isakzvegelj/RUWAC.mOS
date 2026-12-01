@@ -89,7 +89,7 @@
       "tests": [
         "Tests/Fixtures/protocol.py"
       ],
-      "acceptance": "Generated same-user verification checks private socket and lock permissions, a refused duplicate daemon start and the unchanged original socket and listener. Separate-account behavior retains its own acceptance scope."
+      "acceptance": "The generated same-user fixture checks private socket and lock permissions and preserves the original daemon on duplicate start. It accepts a valid 1 MiB request, refuses zero and 1 MiB plus one-byte frame lengths from the header alone, and verifies that the same daemon still answers. Separate-account behavior retains its own acceptance scope."
     },
     {
       "id": "C08",
