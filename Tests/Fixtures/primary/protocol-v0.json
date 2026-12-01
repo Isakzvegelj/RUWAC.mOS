@@ -1,0 +1,75 @@
+{
+  "protocol": 0,
+  "framing": "u32 big-endian byte length plus UTF-8 JSON",
+  "cases": [
+    {
+      "id": "health-unicode-id",
+      "request": {
+        "version": 0,
+        "id": "health-ž",
+        "method": "health",
+        "params": {}
+      },
+      "frame_hex": "0000003c7b2276657273696f6e223a302c226964223a226865616c74682dc5be222c226d6574686f64223a226865616c7468222c22706172616d73223a7b7d7d",
+      "response": {
+        "version": 0,
+        "id": "health-ž",
+        "result": {
+          "ok": true
+        }
+      }
+    },
+    {
+      "id": "unknown-version",
+      "request": {
+        "version": 1,
+        "id": "v1",
+        "method": "health",
+        "params": {}
+      },
+      "frame_hex": "000000357b2276657273696f6e223a312c226964223a227631222c226d6574686f64223a226865616c7468222c22706172616d73223a7b7d7d",
+      "response": {
+        "version": 0,
+        "id": "v1",
+        "error": {
+          "code": "VERSION"
+        }
+      }
+    },
+    {
+      "id": "unknown-method",
+      "request": {
+        "version": 0,
+        "id": "unknown",
+        "method": "fixture.unknown",
+        "params": {}
+      },
+      "frame_hex": "000000437b2276657273696f6e223a302c226964223a22756e6b6e6f776e222c226d6574686f64223a22666978747572652e756e6b6e6f776e222c22706172616d73223a7b7d7d",
+      "response": {
+        "version": 0,
+        "id": "unknown",
+        "error": {
+          "code": "METHOD_NOT_FOUND"
+        }
+      }
+    },
+    {
+      "id": "schema-v0",
+      "request": {
+        "version": 0,
+        "id": "schema",
+        "method": "schema",
+        "params": {}
+      },
+      "frame_hex": "000000397b2276657273696f6e223a302c226964223a22736368656d61222c226d6574686f64223a22736368656d61222c22706172616d73223a7b7d7d",
+      "response": {
+        "version": 0,
+        "id": "schema",
+        "result": {
+          "protocol": 0,
+          "max_frame_bytes": 1048576
+        }
+      }
+    }
+  ]
+}
