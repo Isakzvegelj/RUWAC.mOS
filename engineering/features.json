@@ -224,8 +224,10 @@
       "status": "fixture-verified",
       "tests": [
         "NativeRDP/tests/loopback.py",
+        "NativeRDP/src/transport.rs",
         "Tests/WorkspaceInventoryTests.swift"
-      ]
+      ],
+      "acceptance": "Queued clipboard replies, resize requests and input releases are scoped to their RDP connection attempt. A reconnect drops old commands and releases their queue budget. The attempt filter preserves deferred control commands across a display-generation change on the same connection while ordinary input still checks the display generation and focus epoch."
     },
     {
       "id": "MAC-WINDOWS",
