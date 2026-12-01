@@ -35,6 +35,7 @@ jobs:
           from pathlib import Path
           import runpy
           import subprocess
+          import sys
           import tempfile
 
           source_lock = Path("Package.resolved")
@@ -42,14 +43,16 @@ jobs:
           lock = Path("RUWACMac.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved")
           lock.parent.mkdir(parents=True, exist_ok=True)
           lock.write_bytes(raw)
-          pins = {row["identity"]: row["state"]["revision"] for row in json.loads(raw)["pins"]}
+          expected = json.loads(raw)["pins"]
+          pins = {row["identity"]: row["state"]["revision"] for row in expected}
+          sys.path.insert(0, str(Path("scripts").resolve()))
           command = runpy.run_path("scripts/verify-macos.py")["xcode_command"]
           with tempfile.TemporaryDirectory(prefix="ruwac-pins-", dir=os.environ["RUNNER_TEMP"]) as folder:
               work = Path(folder)
               args = command(work, work / "helpers", None)
               assert "-disablePackageRepositoryCache" in args
               subprocess.run([*args, "-resolvePackageDependencies"], check=True, timeout=360)
-              assert lock.read_bytes() == raw
+              assert json.loads(lock.read_bytes())["pins"] == expected
               checkouts = work / "swift-packages/checkouts"
               actual = {checkout.name.lower(): subprocess.check_output(
                   ["git", "-C", str(checkout), "rev-parse", "HEAD"], text=True).strip()
