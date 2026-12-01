@@ -1,0 +1,98 @@
+name: RDP connection-attempt rehearsal with candidate dependencies
+
+on:
+  push:
+    branches: [readiness/rdp-queue-combined-probe]
+
+permissions:
+  contents: read
+
+jobs:
+  rdp:
+    name: Verify the Mac RDP worker on Linux x86_64
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+      - name: Install system build dependencies
+        run: |
+          sudo apt-get -qq update
+          sudo apt-get -y --no-install-recommends install libavahi-compat-libdnssd-dev
+          rustup toolchain install 1.100.1 --profile minimal
+      - name: Build and verify the locked worker and authenticated test peer
+        env:
+          CARGO_TARGET_DIR: ${{ runner.temp }}/rdp-target
+          CARGO_BUILD_JOBS: "2"
+          CARGO_INCREMENTAL: "0"
+          CARGO_PROFILE_RELEASE_OPT_LEVEL: "1"
+          CARGO_PROFILE_RELEASE_DEBUG: "0"
+        run: |
+          test "$(uname -m)" = x86_64
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD:NativeRDP/src/transport.rs)" = "$(git hash-object NativeRDP/src/transport.rs)"
+          cargo +1.100.1 test --locked --release --manifest-path NativeRDP/Cargo.toml --bin ruwac-macos-rdp |
+            tee "$RUNNER_TEMP/rdp-queue-tests.log"
+          cargo +1.100.1 build --locked --release --manifest-path NativeRDP/Cargo.toml --bin ruwac-macos-rdp
+          cargo +1.100.1 build --locked --release --manifest-path NativeRDP/Cargo.toml --example rdp-fixture
+          python3 -B NativeRDP/tests/loopback.py "$CARGO_TARGET_DIR/release/ruwac-macos-rdp"             "$CARGO_TARGET_DIR/release/examples/rdp-fixture" | tee "$RUNNER_TEMP/rdp-loopback.log"
+      - name: Record exact source, fixture and executable digests
+        env:
+          CARGO_TARGET_DIR: ${{ runner.temp }}/rdp-target
+        run: |
+          python3 -B - <<'PY'
+          from hashlib import file_digest, sha256
+          import json
+          import os
+          from pathlib import Path
+          import platform
+          import re
+          import subprocess as sp
+
+          temp = Path(os.environ["RUNNER_TEMP"])
+          executable = Path(os.environ["CARGO_TARGET_DIR"]) / "release"
+          test_log = temp / "rdp-queue-tests.log"
+          live_log = temp / "rdp-loopback.log"
+          raw = test_log.read_text()
+          tests = ["reconnect_discards_old_transport_commands_and_releases_their_budget",
+                   "keyboard_generation_and_input_epoch_still_invalidate_ordinary_input"]
+          assert all(f"test transport::queue_tests::{name} ... ok" in raw for name in tests)
+          summary = re.search(r"test result: ok\. ([1-9][0-9]*) passed; 0 failed", raw)
+          assert summary and b"after three authenticated reconnects" in live_log.read_bytes()
+          def digest(path):
+              with Path(path).open("rb") as stream:
+                  return file_digest(stream, "sha256").hexdigest()
+          def read(*command):
+              return sp.check_output(command, text=True).strip()
+          fixture = read("git", "rev-parse", "HEAD")
+          receipt = {
+              "source_commit": read("git", "rev-parse", "HEAD"),
+              "source_tree": read("git", "rev-parse", "HEAD^{tree}"),
+              "source_archive_sha256": sha256(sp.check_output(["git", "archive", "HEAD"])).hexdigest(),
+              "native_rdp_tree": read("git", "rev-parse", "HEAD:NativeRDP"),
+              "worker_sha256": digest(executable / "ruwac-macos-rdp"),
+              "transport_sha256": digest("NativeRDP/src/transport.rs"),
+              "lock_sha256": digest("NativeRDP/Cargo.lock"),
+              "fixture_source_commit": fixture,
+              "fixture_archive_sha256": sha256(sp.check_output(["git", "archive", fixture, "NativeRDP"])).hexdigest(),
+              "fixture_driver_sha256": digest("NativeRDP/tests/loopback.py"),
+              "fixture_sha256": digest(executable / "examples/rdp-fixture"),
+              "test_count": int(summary.group(1)),
+              "named_tests": tests,
+              "authenticated_reconnects": 3,
+              "test_log_sha256": digest(test_log),
+              "loopback_log_sha256": digest(live_log),
+              "architecture": platform.machine(),
+              "kernel": platform.release(),
+              "rustc": read("rustc", "+1.100.1", "--version"),
+              "dns_sd_package": read("dpkg-query", "-W", "libavahi-compat-libdnssd-dev"),
+          }
+          (temp / "rdp-command-attempt.json").write_text(json.dumps(receipt, indent=2) + "\n")
+          PY
+      - name: Upload the exact-source result
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: rdp-command-attempt
+          path: ${{ runner.temp }}/rdp-command-attempt.json
+          if-no-files-found: error
