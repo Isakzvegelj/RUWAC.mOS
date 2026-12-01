@@ -845,8 +845,11 @@ fn bind_original_host(args: &mut [String], session: &ssh2::Session) -> Result<te
             ssh2::KnownHostFileKind::OpenSSH,
         )
         .map_err(error)?;
-    let directory = tempfile::Builder::new().prefix("ruwac-host-pin-")
-        .tempdir_in("/private/tmp").map_err(error)?;
+    let temporary_root = if cfg!(target_os = "macos") { "/private/tmp" } else { "/tmp" };
+    let directory = tempfile::Builder::new()
+        .prefix("ruwac-host-pin-")
+        .tempdir_in(temporary_root)
+        .map_err(error)?;
     fs::set_permissions(directory.path(), fs::Permissions::from_mode(0o700)).map_err(error)?;
     let pin = directory.path().join("known_hosts");
     let mut file = fs::OpenOptions::new().write(true).create_new(true).mode(0o400)
@@ -1067,7 +1070,19 @@ fn clean_local(path: &Path) -> Result<(), String> {
 fn rename_local(from: &Path, to: &Path) -> Result<(), String> {
     let from = std::ffi::CString::new(from.as_os_str().as_bytes()).map_err(error)?;
     let to = std::ffi::CString::new(to.as_os_str().as_bytes()).map_err(error)?;
-    if unsafe { libc::renamex_np(from.as_ptr(), to.as_ptr(), libc::RENAME_EXCL) } != 0 {
+    #[cfg(target_os = "macos")]
+    let result = unsafe { libc::renamex_np(from.as_ptr(), to.as_ptr(), libc::RENAME_EXCL) };
+    #[cfg(target_os = "linux")]
+    let result = unsafe {
+        libc::renameat2(
+            libc::AT_FDCWD,
+            from.as_ptr(),
+            libc::AT_FDCWD,
+            to.as_ptr(),
+            libc::RENAME_NOREPLACE,
+        )
+    };
+    if result != 0 {
         return Err(error(std::io::Error::last_os_error()));
     }
     for path in [from.as_c_str(), to.as_c_str()] {
@@ -1527,6 +1542,24 @@ mod tests {
         rename_local(&a, &b).unwrap();
         assert_eq!(fs::read(&b).unwrap(), b"new");
         fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn local_no_replace_preserves_an_existing_empty_directory() {
+        let root = tempfile::tempdir().unwrap();
+        let staged = root.path().join("staged");
+        let destination = root.path().join("destination");
+        fs::create_dir(&staged).unwrap();
+        fs::write(staged.join("file"), b"new contents").unwrap();
+        fs::create_dir(&destination).unwrap();
+
+        assert!(rename_local(&staged, &destination).is_err());
+        assert_eq!(fs::read(staged.join("file")).unwrap(), b"new contents");
+        assert_eq!(fs::read_dir(&destination).unwrap().count(), 0);
+
+        fs::remove_dir(&destination).unwrap();
+        rename_local(&staged, &destination).unwrap();
+        assert_eq!(fs::read(destination.join("file")).unwrap(), b"new contents");
     }
 
     #[test]

@@ -1,15 +1,13 @@
 #!/usr/bin/env python3
 """Protect the primary nested terminal wheel history contract on macOS."""
 import argparse
-from contextlib import contextmanager
 import hashlib
 import json
-import os
 from pathlib import Path
-import subprocess
 import sys
 import tempfile
 
+from private_daemon import daemon
 from protocol import Client, eventually
 
 
@@ -17,45 +15,9 @@ MARKER = "OLD_HISTORY_COLOR PLAIN_NEIGHBOR"
 READY = "RUWAC_RECEIVER_READY"
 
 
-@contextmanager
-def daemon(binary, directory):
-    directory.mkdir(mode=0o700)
-    endpoint = directory / "control.sock"
-    env = {
-        **os.environ,
-        "XDG_CONFIG_HOME": str(directory / "config"),
-        "XDG_DATA_HOME": str(directory / "data"),
-        "XDG_CACHE_HOME": str(directory / "cache"),
-        "XDG_RUNTIME_DIR": str(directory),
-        "RUWAC_STATE_FILE": str(directory / "history.json"),
-        "TERM": "xterm-256color",
-    }
-    for key in ("XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME"):
-        Path(env[key]).mkdir(mode=0o700)
-    with (directory / "daemon.log").open("wb") as log:
-        process = subprocess.Popen(
-            [str(binary), "--socket", str(endpoint), "serve"],
-            env=env, stdout=log, stderr=subprocess.STDOUT,
-        )
-        try:
-            eventually(endpoint.is_socket)
-            with Client(endpoint) as client:
-                assert client.call("health")["ok"]
-            yield endpoint
-        finally:
-            if process.poll() is None:
-                try:
-                    with Client(endpoint) as client:
-                        client.call("daemon.stop")
-                    process.wait(timeout=5)
-                finally:
-                    if process.poll() is None:
-                        process.kill()
-                        process.wait(timeout=5)
-
-
 def verify(binary, history_engine, allow_unstyled=False):
-    with tempfile.TemporaryDirectory(prefix="rwstyles-", dir="/private/tmp") as directory:
+    short_tmp = "/private/tmp" if sys.platform == "darwin" else None
+    with tempfile.TemporaryDirectory(prefix="rwstyles-", dir=short_tmp) as directory:
         root = Path(directory)
         writer = root / "history-writer.py"
         writer.write_text(
