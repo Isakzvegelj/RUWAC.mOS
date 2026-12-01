@@ -233,7 +233,7 @@ struct WorkspaceInventoryTests {
             do {
                 return try await waitUntil(read)
             } catch {
-                let phases = ["ready", "connecting", "connected", "reconnecting", "error", "closed"]
+                let phases = ["ready", "connecting", "connected", "reconnecting", "display_change", "disconnected", "error"]
                 let phase = phases.contains(worker.phase) ? worker.phase : "other"
                 let certificateOffered = worker.certificate != nil
                 let mountedSize = RDPViewportSize(hosting.bounds.size)

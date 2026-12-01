@@ -214,7 +214,7 @@
         "Tests/RDPViewportTests.swift",
         "Tests/WorkspaceInventoryTests.swift"
       ],
-      "acceptance": "New Dynamic connections wait for a stable allocated workspace size before starting the RDP worker. The viewport fixture checks the 100 ms settling period, supported dimensions and layout invalidation. The required hosted workspace fixture compares the first authenticated frame to the mounted canvas size with selection-driven resizing disabled."
+      "acceptance": "New Dynamic connections wait for a stable allocated workspace size before starting the RDP worker. The viewport fixture checks the 100 ms settling period, supported dimensions and layout invalidation. The required hosted workspace fixture compares the first authenticated frame to the mounted canvas size with selection-driven resizing disabled. The disconnected form and connected canvas share one measured workspace allocation."
     },
     {
       "id": "MAC-WINDOWS",
