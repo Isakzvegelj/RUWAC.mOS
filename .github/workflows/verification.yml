@@ -37,10 +37,10 @@ on:
       intel_runner:
         description: GitHub-hosted Intel macOS image
         type: choice
-        default: macos-26-intel
+        default: macos-15-intel
         options:
-          - macos-26-intel
           - macos-15-intel
+          - macos-26-intel
       arm_only:
         description: Run just the Apple silicon native verification for a runner comparison
         type: boolean
@@ -224,7 +224,7 @@ jobs:
           inputs.intel_only && !inputs.arm_only && '["x86_64"]' || '["arm64","x86_64"]') }}
     runs-on: ${{ matrix.architecture == 'arm64' &&
       (inputs.arm_runner == 'xcode-27' && 'xcode-27' || inputs.arm_runner == 'macos-15' && 'macos-15' || 'macos-26') ||
-      (inputs.intel_runner == 'macos-15-intel' && 'macos-15-intel' || 'macos-26-intel') }}
+      (inputs.intel_runner == 'macos-26-intel' && 'macos-26-intel' || 'macos-15-intel') }}
     # Cold Intel builds reached Xcode tests at minute 36 in CI.
     timeout-minutes: ${{ matrix.architecture == 'x86_64' && (inputs.universal_intel && 120 || 90) || (inputs.universal && 75 || 50) }}
     steps:
@@ -233,7 +233,7 @@ jobs:
           persist-credentials: false
           fetch-depth: ${{ inputs.compatibility && '0' || '1' }}
       - name: Select Xcode 26.3 on macOS 15
-        if: (matrix.architecture == 'x86_64' && inputs.intel_runner == 'macos-15-intel') ||
+        if: (matrix.architecture == 'x86_64' && inputs.intel_runner != 'macos-26-intel') ||
           (matrix.architecture == 'arm64' && inputs.arm_runner == 'macos-15')
         run: |
           developer_dir=/Applications/Xcode_26.3.app/Contents/Developer
