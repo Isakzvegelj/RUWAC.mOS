@@ -322,7 +322,8 @@
         "Distribution/package-app.sh",
         "Distribution/verify-install.py",
         "scripts/test-install-verification.py"
-      ]
+      ],
+      "acceptance": "The signed Homebrew rehearsal reads both slices and runs the exact installed CLI on the native architecture after fresh install and upgrade. The receipt records the macOS build and installed CLI digest. Live signed installation remains pending."
     },
     {
       "id": "MAC-REAL-HOST",

@@ -24,9 +24,8 @@ PUBLISHED_SHA = "3f616d82ee2aa0c2b31f3c6cb2d072ad80af267d25ecd5c37a8df67523f62f1
 PUBLISHED_VERSION = "0.1.0"
 PLIST = "Contents/Info.plist"
 MAIN = "Contents/MacOS/RUWAC"
-HELPERS = tuple(f"Contents/Helpers/{name}" for name in (
-    "ruwac", "ruwac-macos-files", "ruwac-macos-rdp",
-))
+ENGINE = "Contents/Helpers/ruwac"
+HELPERS = (ENGINE, "Contents/Helpers/ruwac-macos-files", "Contents/Helpers/ruwac-macos-rdp")
 GITHUB = "https://github.com/w3fans/RUWAC.mOS"
 
 
@@ -151,6 +150,25 @@ def verify_release_ref(port, commit, version, build):
     return {"tag": tag, "commit": commit, "public": public_commit is not None}
 
 
+def rehearsal_architecture(run):
+    architecture = platform.machine()
+    require(architecture in ("arm64", "x86_64"), "Unsupported native Mac architecture.")
+    if architecture == "x86_64":
+        translated = run("/usr/bin/arch", "-x86_64", "/usr/sbin/sysctl", "-in", "sysctl.proc_translated")
+        require(translated in ("", "0"), "Use a native Intel Mac for Intel install qualification.")
+    return architecture
+
+
+def check_installed_cli(app, expected_sha, port, architecture, run):
+    helper = app / ENGINE
+    observed_version = run("/usr/bin/arch", f"-{architecture}", helper, "--version")
+    require(observed_version == f"RUWAC {port.split('m')[0]}",
+            "The installed CLI reports a different Fedora product version.")
+    with helper.open("rb") as stream:
+        require(digest(stream) == expected_sha, "Installed CLI bytes differ from the qualified archive.")
+    return {"architecture": architecture, "version": observed_version, "sha256": expected_sha}
+
+
 def qualify(brew, output, previous_zip, candidate_zip, version, previous, candidate, receipt, log):
     require(brew.is_file() and os.access(brew, os.X_OK), "Supply an existing Homebrew executable.")
     env = os.environ.copy()
@@ -208,10 +226,16 @@ def qualify(brew, output, previous_zip, candidate_zip, version, previous, candid
         if production:
             run("/usr/bin/xcrun", "stapler", "validate", app)
         run("/usr/sbin/spctl", "--assess", "--type", "execute", app)
-        return {"result": "passed", "team": teams.pop(), "build": expected["build"]}
+        status = {"result": "passed", "team": teams.pop(), "build": expected["build"]}
+        if production:
+            status["native_cli"] = check_installed_cli(app, expected["bundle_files"][ENGINE],
+                                                       version, architecture, run)
+        return status
 
-    receipt["architecture"] = platform.machine()
+    architecture = rehearsal_architecture(run)
+    receipt["architecture"] = architecture
     receipt["macos"] = run("/usr/bin/sw_vers", "-productVersion")
+    receipt["macos_build"] = run("/usr/bin/sw_vers", "-buildVersion")
     receipt["homebrew"] = run(brew, "--version")
     require(not installed(), "An existing RUWAC cask is installed. Use a disposable runner.")
     old_cask = render_cask(previous_zip, PUBLISHED_VERSION, previous["archive_sha256"])

@@ -79,6 +79,42 @@ class InstallVerificationTests(unittest.TestCase):
             git("push", "--quiet", str(remote), "refs/tags/" + tag)
             self.assertTrue(check(42)["public"])
 
+    def test_rehearsal_distinguishes_native_intel_from_rosetta(self):
+        for architecture in ("arm64", "x86_64"):
+            with self.subTest(architecture=architecture), patch.object(install.platform, "machine", return_value=architecture):
+                calls = []
+
+                def run(*command):
+                    calls.append(command)
+                    return "0"
+
+                self.assertEqual(install.rehearsal_architecture(run), architecture)
+                expected = [("/usr/bin/arch", "-x86_64", "/usr/sbin/sysctl", "-in", "sysctl.proc_translated")]
+                self.assertEqual(calls, expected if architecture == "x86_64" else [])
+        with patch.object(install.platform, "machine", return_value="x86_64"):
+            self.assertEqual(install.rehearsal_architecture(lambda *_: ""), "x86_64")
+            with self.assertRaisesRegex(ValueError, "native Intel Mac"):
+                install.rehearsal_architecture(lambda *_: "1")
+
+    def test_checks_the_exact_installed_cli_version_and_bytes(self):
+        app = self.root / install.BUNDLE
+        helper = app / install.ENGINE
+        helper.parent.mkdir(parents=True)
+        helper.write_bytes(b"generated installed executable")
+        checksum = hashlib.sha256(helper.read_bytes()).hexdigest()
+
+        def run(*command):
+            self.assertEqual(command, ("/usr/bin/arch", "-x86_64", helper, "--version"))
+            return "RUWAC 0.4.95"
+
+        self.assertEqual(install.check_installed_cli(app, checksum, "0.4.95m2", "x86_64", run),
+                         {"architecture": "x86_64", "version": "RUWAC 0.4.95", "sha256": checksum})
+        with self.assertRaisesRegex(ValueError, "different Fedora product version"):
+            install.check_installed_cli(app, checksum, "0.4.96m1", "x86_64", run)
+        helper.write_bytes(b"replaced executable")
+        with self.assertRaisesRegex(ValueError, "bytes differ"):
+            install.check_installed_cli(app, checksum, "0.4.95m2", "x86_64", run)
+
     def test_checks_checksum_and_executable_mode(self):
         path, checksum = self.archive(self.entries)
         receipt = install.inspect_archive(path, checksum, self.version, self.executables)
