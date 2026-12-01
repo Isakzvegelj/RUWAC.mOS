@@ -20,6 +20,10 @@ on:
         options:
           - macos-26-intel
           - macos-15-intel
+      arm_only:
+        description: Run just the Apple silicon native verification for a runner comparison
+        type: boolean
+        default: false
       intel_only:
         description: Run just the Intel native verification for a runner comparison
         type: boolean
@@ -69,7 +73,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        architecture: ${{ fromJSON(inputs.intel_only && '["x86_64"]' || '["arm64","x86_64"]') }}
+        architecture: ${{ fromJSON(inputs.arm_only && !inputs.intel_only && '["arm64"]' ||
+          inputs.intel_only && !inputs.arm_only && '["x86_64"]' || '["arm64","x86_64"]') }}
     runs-on: ${{ matrix.architecture == 'arm64' && (inputs.arm_runner == 'macos-15' && 'macos-15' || 'macos-26') ||
       (inputs.intel_runner == 'macos-15-intel' && 'macos-15-intel' || 'macos-26-intel') }}
     # Cold Intel builds reached Xcode tests at minute 36 in CI.
