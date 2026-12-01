@@ -2,7 +2,7 @@ name: Pinned Swift package resolution probe
 
 on:
   push:
-    branches: [readiness/pinned-swift-package-resolution-probe]
+    branches: [readiness/pinned-swift-package-resolution-probe-retry]
 
 permissions:
   contents: read
