@@ -12,6 +12,8 @@ helper=$1
 expected=$2
 scope=$3
 operation=$4
+fixture_dir=$(cd "$(dirname "$0")" && pwd -P)
+preserved_terminals=0
 legacy=0.4.95
 packages=(ruwac)
 if [[ $scope == desktop ]]; then packages+=(ruwac-desktop); fi
@@ -106,6 +108,8 @@ if [[ $operation == upgrade ]]; then
     before_pid=$(daemon_pid < "$scratch/health.json")
     [[ $before_pid =~ ^[1-9][0-9]*$ ]]
     socket_before=$(stat -c '%d:%i' "$socket")
+    stage=terminal-startup
+    runuser -u fixture -- python3 -B "$fixture_dir/fedora-copr-terminals.py" record "$scratch"
     stage=protected-state
     protect_dnf_state
 else
@@ -125,6 +129,9 @@ grep -qsF '"kind":"distribution"' /usr/share/ruwac/rpm-installation.json
 if [[ $operation == upgrade ]]; then
     after_pid=$(fixture_cli health --json | daemon_pid)
     [[ $before_pid == "$after_pid" && $socket_before == "$(stat -c '%d:%i' "$socket")" ]]
+    stage=terminal-continuity
+    preserved_terminals=$(runuser -u fixture -- python3 -B "$fixture_dir/fedora-copr-terminals.py" verify "$scratch")
+    [[ $preserved_terminals == 5 ]]
 else
     start_daemon
     [[ $(daemon_pid < "$scratch/health.json") =~ ^[1-9][0-9]*$ ]]
@@ -141,10 +148,10 @@ for package in "${packages[@]}"; do
 done
 stage=receipt
 dnf_version=$(dnf --version)
-python3 - "$legacy" "$expected" "${dnf_version%%$'\n'*}" "$scope" "$operation" "${packages[@]}" <<'PY'
+python3 - "$legacy" "$expected" "${dnf_version%%$'\n'*}" "$scope" "$operation" "$preserved_terminals" "${packages[@]}" <<'PY'
 import json
 import sys
-legacy, after, dnf, scope, operation, *packages = sys.argv[1:]
+legacy, after, dnf, scope, operation, terminal_count, *packages = sys.argv[1:]
 result = {
     "status": "passed", "distribution": "fedora-44-x86_64", "operation": operation,
     "dnf": dnf, "before": legacy if operation == "upgrade" else None, "after": after,
@@ -154,6 +161,8 @@ result = {
 }
 if operation == "upgrade":
     result["original_daemon_and_socket_preserved"] = True
+    result["original_terminal_processes_preserved"] = int(terminal_count)
+    result["original_terminal_receivers_match_exact_bytes"] = True
 else:
     result["started_with_no_ruwac_packages_or_repo"] = True
     result["installed_cli_started_daemon"] = True
