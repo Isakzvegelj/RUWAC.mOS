@@ -32,6 +32,17 @@ class NativeResultsTests(unittest.TestCase):
             {"nodeType": "Unit test bundle", "children": [{"nodeType": "Test Suite", "children": records}]}
         ]}]}
 
+    def test_xcode_keeps_pinned_packages_out_of_the_shared_repository_cache(self):
+        output = Path("evidence")
+        for supplied in (None, Path("existing-clones")):
+            with self.subTest(supplied=supplied):
+                command = verifier["xcode_command"](output, Path("helpers"), supplied)
+                self.assertEqual(command[command.index("-clonedSourcePackagesDirPath") + 1],
+                                 str(supplied or output / "swift-packages"))
+                self.assertIn("-disablePackageRepositoryCache", command)
+                self.assertIn("-onlyUsePackageVersionsFromResolvedFile", command)
+                self.assertIn("-disableAutomaticPackageResolution", command)
+
     def test_records_every_required_identifier_from_nested_results(self):
         passed = require_passing_tests(matching_test_results(self.report(self.records()), self.required))
         self.assertEqual(list(passed), self.required)
