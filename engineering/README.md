@@ -22,6 +22,10 @@ The JSON receipt binds the Git commit and tree, source archive, exact upstream v
 
 GitHub checks are `Public source checks`, `macOS verification (arm64)`, `macOS verification (x86_64)`, and the separate `Dependency advisories` job. Required checks should protect `main` where repository settings permit. Keep the known dependency findings visible. Hosted runs use no private credentials or production hosts and upload only their verification receipts. Keep local raw diagnostics to the operator that owns the machine. When native tests fail, `--show-failures` reports crash stacks with function and binary names from a fresh report matched to the test binary's Mach-O UUID. Xcode's raw diagnostic export stays in the private evidence directory.
 
+## Separate-account protocol acceptance
+
+On a disposable host, run the packaged protocol fixture with `python3 -B Tests/Fixtures/protocol.py /path/to/ruwac --separate-account`. A full native verification accepts `--protocol-separate-account` and records its result as `protocol-separate-account`. The two non-root accounts must be distinct, and the fixture owner needs permission to invoke Python through `sudo -n -u nobody`. The fixture starts a new daemon with generated inputs. It checks refusal through the private directory, makes only that generated socket reachable long enough to check the daemon's peer UID gate, restores both modes, and checks that the original daemon still answers the owner.
+
 ## Fedora Secret Service acceptance
 
 Use a disposable Fedora guest with a dedicated non-root account named `fixture`, a running systemd user D-Bus, host-key-pinned SSH exposed on a Mac loopback port, and the Fedora `libsecret` and `gnome-keyring` packages. Use an isolated guest without host folder or SSH agent sharing. Keep its private identity and pinned host key files outside the checkout. Ensure the guest user session persists between SSH invocations.
