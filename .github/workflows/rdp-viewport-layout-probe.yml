@@ -1,0 +1,126 @@
+name: Dynamic RDP layout and task diagnostic
+
+on:
+  push:
+    branches: [readiness/rdp-viewport-layout-probe]
+
+permissions:
+  contents: read
+
+jobs:
+  layout:
+    name: Observe the mounted SwiftUI viewport and deferred task
+    runs-on: macos-15-intel
+    timeout-minutes: 8
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+      - run: |
+          test "$(uname -m)" = x86_64
+          sw_vers
+          xcodebuild -version
+          test "$(git rev-parse HEAD:App/RDPViewportSize.swift)" = 06713f11ae74a38922049a1b316bb4ca84a1501c
+          shasum -a 256 App/RDPViewportSize.swift
+          cat >"$RUNNER_TEMP/Probe.swift" <<'SWIFT'
+          import AppKit
+          import Darwin
+          import SwiftUI
+
+          @MainActor final class Observation {
+              var appearances = 0
+              var samples = 0
+              var startedAttempts = 0
+              var measured: RDPViewportSize?
+              var startupSize: RDPViewportSize?
+          }
+
+          struct Probe: View {
+              let observation: Observation
+              let allowGeometry: Bool
+              @State private var initialized = false
+              @State private var viewport = RDPViewportStability()
+              @State private var pending: UUID?
+              @State private var running = false
+
+              var body: some View {
+                  VStack(spacing: 0) {
+                      Text("Remote Desktop").padding(10)
+                      Divider()
+                      Group {
+                          if running {
+                              Color.gray
+                          } else {
+                              GeometryReader { viewport in
+                                  ScrollView { Text("Connection form").frame(minHeight: viewport.size.height) }
+                                      .disabled(pending != nil)
+                              }
+                          }
+                      }
+                      .background {
+                          GeometryReader { geometry in
+                              Color.clear
+                                  .allowsHitTesting(false)
+                                  .accessibilityHidden(true)
+                                  .onChange(of: RDPViewportSize(allowGeometry ? geometry.size : .zero), initial: true) { _, size in
+                                      observation.samples += 1
+                                      observation.measured = size
+                                      viewport.record(size, at: .now)
+                                  }
+                          }
+                      }
+                  }
+                  .onAppear {
+                      observation.appearances += 1
+                      guard !initialized else { return }
+                      initialized = true
+                      pending = UUID()
+                  }
+                  .task(id: pending) {
+                      guard let id = pending else { return }
+                      observation.startedAttempts += 1
+                      while !Task.isCancelled, pending == id, !running {
+                          if let size = viewport.settled(at: .now) {
+                              observation.startupSize = size
+                              pending = nil
+                              running = true
+                              return
+                          }
+                          do { try await Task.sleep(for: .milliseconds(25)) }
+                          catch { return }
+                      }
+                  }
+              }
+          }
+
+          @main struct ProbeRunner {
+              @MainActor static func main() {
+                  let generatedSize = CommandLine.arguments.last == "with-viewport"
+                  let app = NSApplication.shared
+                  let observation = Observation()
+                  let bounds = NSRect(x: 0, y: 0, width: 802, height: 544)
+                  let window = NSWindow(contentRect: bounds, styleMask: [.titled], backing: .buffered, defer: false)
+                  window.isReleasedWhenClosed = false
+                  window.contentView = NSHostingView(rootView: Probe(observation: observation, allowGeometry: generatedSize))
+                  window.setContentSize(bounds.size)
+                  window.orderFront(nil)
+                  Task { @MainActor in
+                      try? await Task.sleep(for: .seconds(2))
+                      let width = observation.startupSize?.width ?? 0
+                      let height = observation.startupSize?.height ?? 0
+                      print("viewport_enabled=\(generatedSize) appearances=\(observation.appearances) samples=\(observation.samples) tasks=\(observation.startedAttempts) startup_width=\(width) startup_height=\(height)")
+                      let mountWorked = observation.appearances == 1 && observation.samples > 0 && observation.startedAttempts == 1
+                      let sizeWorked = generatedSize
+                          ? width == 802 && height > 400 && height < 544 : observation.startupSize == nil
+                      window.close()
+                      exit(mountWorked && sizeWorked ? 0 : 1)
+                  }
+                  app.run()
+              }
+          }
+          SWIFT
+          swiftc -swift-version 6 -parse-as-library App/RDPViewportSize.swift "$RUNNER_TEMP/Probe.swift" -o "$RUNNER_TEMP/viewport-layout"
+          "$RUNNER_TEMP/viewport-layout" with-viewport
+          "$RUNNER_TEMP/viewport-layout" no-viewport
