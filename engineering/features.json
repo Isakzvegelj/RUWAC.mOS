@@ -62,9 +62,11 @@
       "status": "partial",
       "tests": [
         "Tests/WorkspaceShortcutTests.swift",
-        "Tests/Fixtures/terminal_input.py"
+        "Tests/Fixtures/terminal_input.py",
+        "Tests/Fixtures/nested_mouse.py",
+        "Tests/Fixtures/nested_mouse_agent.c"
       ],
-      "acceptance": "A generated application toggles mouse reporting. Bracketed paste passes literal prefix bytes to the child without detaching the TUI. The portable fixture also runs against the packaged helper during native verification."
+      "acceptance": "A generated application toggles mouse reporting. Bracketed paste passes literal prefix bytes to the child without detaching the TUI. Eleven checks from primary RW-006 exercise wheel history, drag selection, middle paste and mouse reporting in a normal shell, a mouse-aware process and an alternate-screen agent. The fixtures run against the packaged helper during native verification."
     },
     {
       "id": "C06",
