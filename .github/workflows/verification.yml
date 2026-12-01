@@ -123,6 +123,7 @@ jobs:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
         with:
           persist-credentials: false
+      - run: python3 -B scripts/check-rdp-vendor.py
       - name: Scan the locked Swift packages for advisories
         run: |
           curl -fsSL --retry 3 https://github.com/google/osv-scanner/releases/download/v2.7.1/osv-scanner_linux_amd64 -o "$RUNNER_TEMP/osv-scanner"

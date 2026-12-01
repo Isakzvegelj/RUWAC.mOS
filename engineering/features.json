@@ -238,9 +238,10 @@
       "tests": [
         "NativeRDP/tests/loopback.py",
         "NativeRDP/src/transport.rs",
-        "Tests/WorkspaceInventoryTests.swift"
+        "Tests/WorkspaceInventoryTests.swift",
+        "scripts/check-rdp-vendor.py"
       ],
-      "acceptance": "Queued clipboard replies, resize requests and input releases are scoped to their RDP connection attempt. A reconnect drops old commands and releases their queue budget. The attempt filter preserves deferred control commands across a display-generation change on the same connection while ordinary input still checks the display generation and focus epoch."
+      "acceptance": "Queued clipboard replies, resize requests and input releases are scoped to their RDP connection attempt. A reconnect drops old commands and releases their queue budget. The attempt filter preserves deferred control commands across a display-generation change on the same connection while ordinary input still checks the display generation and focus epoch. The advisory job checks the published crate digests, shipped source and patch hashes for the RSA and DNS-SD dependency adaptations. The authenticated loopback fixture exercises the resulting RDP worker."
     },
     {
       "id": "MAC-WINDOWS",

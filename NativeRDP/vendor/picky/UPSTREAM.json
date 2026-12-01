@@ -1,0 +1,83 @@
+{
+  "crate": "picky",
+  "version": "7.0.0-rc.26",
+  "source": "https://crates.io/crates/picky/7.0.0-rc.26",
+  "repository": "https://github.com/Devolutions/picky-rs",
+  "commit": "f99da8b9a77e56e4cf4e1940dfe3a410365d84c7",
+  "crate_sha256": "07ad9686b270be4eb3f3c23027d202ad488a25c2bec6d6be20c2164b28d2c86c",
+  "license": "MIT OR Apache-2.0",
+  "modified_files": [
+    "Cargo.toml",
+    "src/http/http_signature.rs",
+    "src/http/mod.rs",
+    "src/jose/jwe.rs",
+    "src/jose/jwt.rs",
+    "src/key/mod.rs",
+    "src/pkcs12/safe_bag.rs",
+    "src/putty/private_key.rs",
+    "src/signature.rs",
+    "src/ssh/certificate.rs",
+    "src/ssh/encode.rs",
+    "src/ssh/private_key.rs",
+    "src/x509/mod.rs",
+    "src/x509/pkcs7/authenticode.rs"
+  ],
+  "patches": [
+    {
+      "path": "Cargo.toml",
+      "sha256": "f2f644cd9b55cd58fd60eebbb9c0cc7ef8de10a5b36d8610cd55478bcebd11c1"
+    },
+    {
+      "path": "src/http/http_signature.rs",
+      "sha256": "c4c5c0f6240a35b01182d01d47537329093c099de45ed25be07281252978b7c1"
+    },
+    {
+      "path": "src/http/mod.rs",
+      "sha256": "8de019a9713a05dd99c3f4c394907841e03af657a491ef48ac4bc25c7b76e9e3"
+    },
+    {
+      "path": "src/jose/jwe.rs",
+      "sha256": "9ba21fb94ca8f65087541b1b6dd5dfdce324c20dba0ecfa8afe02b14cbc9b73d"
+    },
+    {
+      "path": "src/jose/jwt.rs",
+      "sha256": "58c3d8a1b4810aedfd16a8af270e6631c7117d235869acb8a34765c881dffb37"
+    },
+    {
+      "path": "src/key/mod.rs",
+      "sha256": "3ab3510587c2f7c318025f10db9bacdae6f9c1aa303eac6ef76db9e917a32e96"
+    },
+    {
+      "path": "src/pkcs12/safe_bag.rs",
+      "sha256": "22dbdcc36fd6d86c6658b6fc00ac37e98db9a8904510be8edd6630774c41ada1"
+    },
+    {
+      "path": "src/putty/private_key.rs",
+      "sha256": "3e3456cc89b4106dca132d846f363acd39929688f0803492a23782f321bfd5b6"
+    },
+    {
+      "path": "src/signature.rs",
+      "sha256": "33844a77e686b7082335f13f5b7d975c5e4cd6574b6190659989984212c2790e"
+    },
+    {
+      "path": "src/ssh/certificate.rs",
+      "sha256": "acd45fecf81a2dcffecb082614043d03b6e9ea046efc84483027a860cb959a9b"
+    },
+    {
+      "path": "src/ssh/encode.rs",
+      "sha256": "e753a452e72eb378b48f28d12f24560f4e126eaf6f5d862ac2ddae385d33e918"
+    },
+    {
+      "path": "src/ssh/private_key.rs",
+      "sha256": "64a224d3f7c76be9b64cdcd794431c68c1d9aa664580a82c5c187e9305c733ca"
+    },
+    {
+      "path": "src/x509/mod.rs",
+      "sha256": "9c88d71bf7b3789fa3a97c3a18b46af865450ef621b11494e698cebcc4cf0f46"
+    },
+    {
+      "path": "src/x509/pkcs7/authenticode.rs",
+      "sha256": "1f1473200989f657d8c83192d79844d824dbfe1595f8fbb94f63e4abff032824"
+    }
+  ]
+}

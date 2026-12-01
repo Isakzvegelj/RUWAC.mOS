@@ -16,6 +16,9 @@ use std::{
     sync::Arc,
     time::Duration,
 };
+use tokio_rustls::rustls::pki_types::{CertificateDer, PrivateKeyDer, pem::PemObject as _};
+use x509_cert::{Certificate, der::Decode as _};
+
 fn fixture_monotonic_ns() -> anyhow::Result<u64> {
     let mut stamp = libc::timespec {
         tv_sec: 0,
@@ -224,21 +227,29 @@ fn main() -> anyhow::Result<()> {
     rt.block_on(tokio::task::LocalSet::new().run_until(run(dir)))
 }
 async fn run(dir: PathBuf) -> anyhow::Result<()> {
+    let certificate = CertificateDer::from_pem_file(dir.join("cert.pem"))?;
+    let private_key = PrivateKeyDer::from_pem_file(dir.join("key.pem"))?;
+    let parsed = Certificate::from_der(certificate.as_ref())?;
+    let public_key = parsed
+        .tbs_certificate
+        .subject_public_key_info
+        .subject_public_key
+        .as_bytes()
+        .ok_or_else(|| anyhow::anyhow!("Fixture public key is not byte-aligned"))?;
+    let config = tokio_rustls::rustls::ServerConfig::builder()
+        .with_no_client_auth()
+        .with_single_cert(vec![certificate], private_key)?;
+    let acceptor = tokio_rustls::TlsAcceptor::from(Arc::new(config));
+
     let mut ports = Vec::new();
     for tab in 0..3 {
-        let identity =
-            TlsIdentityCtx::init_from_paths(&dir.join("cert.pem"), &dir.join("key.pem"))?;
-        let config = tokio_rustls::rustls::ServerConfig::builder()
-            .with_no_client_auth()
-            .with_single_cert(identity.certs, identity.priv_key)?;
-        let acceptor = tokio_rustls::TlsAcceptor::from(Arc::new(config));
         let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await?;
         let port = listener.local_addr()?.port();
         ports.push(port);
         let bridge = Bridge::default();
         let mut server = RdpServer::builder()
             .with_addr(([127, 0, 0, 1], port))
-            .with_hybrid(acceptor, identity.pub_key)
+            .with_hybrid(acceptor.clone(), public_key.to_vec())
             .with_input_handler(InputReceipt {
                 path: dir.join(format!("input-{port}.json")),
                 units: Vec::new(),
