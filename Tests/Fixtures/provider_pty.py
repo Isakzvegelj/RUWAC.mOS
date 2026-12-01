@@ -34,6 +34,19 @@ while os.read(0, 4096):
 """
 
 
+def drain_until_exit(process, master, timeout):
+    deadline = time.monotonic() + timeout
+    while process.poll() is None:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise TimeoutError("The provider's TUI did not detach before the deadline")
+        # A TUI may write its final redraw and terminal reset before exiting.
+        # Keep reading so it can finish even when the PTY output queue fills.
+        if select.select([master], [], [], min(0.1, remaining))[0]:
+            os.read(master, 65_536)
+    return process.returncode
+
+
 @contextmanager
 def attach(launcher, engine, socket, provider, command, env, ready):
     master, slave = pty.openpty()
@@ -50,7 +63,7 @@ def attach(launcher, engine, socket, provider, command, env, ready):
                 output.extend(os.read(master, 65_536))
         yield
         os.write(master, b"\x01d")
-        assert process.wait(timeout=8) == 0, "The provider's TUI did not detach successfully"
+        assert drain_until_exit(process, master, timeout=8) == 0, "The provider's TUI did not detach successfully"
     finally:
         os.close(master)
         os.close(slave)

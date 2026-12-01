@@ -251,7 +251,8 @@
       "tests": [
         "Tests/AgentsAndAppearanceTests.swift",
         "Tests/provider-launch-fixture.py",
-        "Tests/Fixtures/provider_pty.py"
+        "Tests/Fixtures/provider_pty.py",
+        "Tests/Fixtures/test-provider-pty.py"
       ]
     },
     {
