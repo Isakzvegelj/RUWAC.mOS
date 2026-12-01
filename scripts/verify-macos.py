@@ -70,8 +70,15 @@ def native_toolchain():
 def verify_replay_environment(path, observed):
     raw = path.read_bytes()
     observed["reference_native_receipt_sha256"] = hashlib.sha256(raw).hexdigest()
-    reference = json.loads(raw)
-    if not isinstance(reference, dict) or reference.get("schema") != 1:
+
+    def unique_fields(pairs):
+        record = dict(pairs)
+        if len(record) != len(pairs):
+            raise ValueError("The reference native receipt contains a duplicate JSON key.")
+        return record
+
+    reference = json.loads(raw, object_pairs_hook=unique_fields)
+    if not isinstance(reference, dict) or type(reference.get("schema")) is not int or reference["schema"] != 1:
         raise ValueError("The reference native receipt has an unsupported schema.")
     fields = ("source_commit", "source_tree", "source_archive_sha256", "driver_sha256",
               "executed_architecture", "macos_build", "xcode", "rust")

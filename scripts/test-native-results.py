@@ -214,6 +214,34 @@ class NativeProvenanceTests(unittest.TestCase):
                 with self.subTest(mismatch=field), self.assertRaisesRegex(RuntimeError, field):
                     verify_replay(path, actual | {field: "different fixture value"})
 
+    def test_replay_rejects_ambiguous_source_schema_and_driver_keys(self):
+        verify_replay = verifier["verify_replay_environment"]
+        expected = {
+            "schema": 1,
+            "source_commit": "a" * 40,
+            "source_tree": "b" * 40,
+            "source_archive_sha256": "e" * 64,
+            "driver_sha256": {"scripts/verify-macos.py": "f" * 64},
+            "executed_architecture": "x86_64",
+            "macos_build": "24G830",
+            "xcode": "Xcode 26.3",
+            "rust": "rustc 1.100.1",
+        }
+        receipt = json.dumps(expected)
+        samples = {
+            "source_commit": ('{"source_commit":"different commit",' + receipt[1:], "duplicate JSON key"),
+            "driver_sha256": (receipt.replace('"driver_sha256": {',
+                                             '"driver_sha256": {"scripts/verify-macos.py": "wrong driver",'),
+                              "duplicate JSON key"),
+            "schema": (json.dumps(dict(expected, schema=True)), "unsupported schema"),
+        }
+        with TemporaryDirectory() as temp:
+            path = Path(temp, "receipt.json")
+            for name, (sample, reason) in samples.items():
+                with self.subTest(field=name), self.assertRaisesRegex(ValueError, reason):
+                    path.write_text(sample)
+                    verify_replay(path, expected.copy())
+
     def test_driver_requires_the_committed_verifier_and_its_diagnostics_module(self):
         driver = verifier["verification_driver"]
         with TemporaryDirectory() as temp:
