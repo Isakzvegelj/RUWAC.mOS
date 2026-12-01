@@ -298,13 +298,12 @@
         "macOS"
       ],
       "status": "partial",
-      "acceptance": "Move the same live terminal and Dynamic RDP session between physical displays with different backing scales. Verify generated document hit testing, remote redraw and pointer targeting at both scales.",
       "tests": [
         "Tests/TerminalLinksTests.swift",
         "Tests/RDPCanvasTests.swift",
         "NativeRDP/tests/loopback.py"
       ],
-      "acceptance": "The native receipt requires the real terminal document-link fixture and the remote canvas scale-change fixture. Switching physical displays remains a separate physical acceptance check."
+      "acceptance": "The native receipt requires the real terminal document-link fixture and the remote canvas scale-change fixture. Switching physical displays remains a separate physical acceptance check. Move the same live terminal and Dynamic RDP session between physical displays with different backing scales. Verify generated document hit testing, remote redraw and pointer targeting at both scales."
     },
     {
       "id": "MAC-FINDER",
@@ -327,13 +326,12 @@
         "macOS"
       ],
       "status": "partial",
-      "acceptance": "Verify VoiceOver navigation and live terminal text, remote canvas identity, keyboard-driven Files sheets and focus restoration on a physical Mac.",
       "tests": [
         "Tests/TerminalAccessibilityTests.swift",
         "Tests/RDPCanvasTests.swift",
         "Tests/FileTransferPickerTests.swift"
       ],
-      "acceptance": "The native receipt requires visible terminal text, hidden scrollback and the connected RDP canvas accessibility state. VoiceOver navigation and native keyboard focus still require physical acceptance."
+      "acceptance": "The native receipt requires visible terminal text, hidden scrollback and the connected RDP canvas accessibility state. VoiceOver navigation and native keyboard focus still require physical acceptance. Verify VoiceOver navigation and live terminal text, remote canvas identity, keyboard-driven Files sheets and focus restoration on a physical Mac."
     },
     {
       "id": "MAC-PRINTING",
