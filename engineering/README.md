@@ -34,6 +34,16 @@ Configure Fedora's GNOME Remote Desktop headless RDP service for a disposable gr
 
 Pass `--fedora-gnome-rdp` a private JSON object with the numeric loopback `port`, `certificateSHA256` as lowercase hexadecimal over the certificate's DER bytes, and the absolute `passwordFile` path. Use a single-line generated password. The native check compares the certificate review with the independently retrieved digest, authenticates over TLS and NLA, moves the same live AppKit view between two windows, and checks that the connection returns a resized framebuffer after the move. The receipt identifies the exact tested worker. Keep input, clipboard, Windows interoperability and GNOME Remote Login observations scoped to the actual scenarios exercised separately.
 
+## Physical Mac acceptance
+
+Use the proposed distribution build and a disposable macOS account that can reach the authorized fixture hosts. Record the source commit, archive SHA-256, macOS build and executing architecture with each outcome. Use generated paths, terminal output and transfer contents. A receipt can contain architecture and display scale values without recording the operator’s account, filenames or screen.
+
+- **MAC-RETINA** Move a window with a live terminal and a Dynamic RDP session between displays with different backing scales. Verify that a generated local document link opens at the same visual location and plain neighboring characters do not open it. Confirm the remote canvas redraws and sends pointer input to the intended target while the same session stays connected. Move the window back and repeat.
+- **MAC-FINDER** Use two RUWAC windows. Start and cancel an Open sheet from one workspace, then do the same for a Save sheet. Check that the sheet attaches to the invoking window and that cancellation leaves its current transfer state intact. Download a generated file and verify that Reveal in Finder selects it. Replace the downloaded path with a symlink and verify that RUWAC refuses to reveal it.
+- **MAC-ACCESSIBILITY** Use VoiceOver to reach a terminal, read its live viewport with a wide character and a combining character, then verify that offscreen history is absent from the current accessibility value. Check that VoiceOver identifies an active remote canvas and that the canvas leaves the accessibility tree when the connection ends. Open and cancel a Files sheet using only the keyboard, then check that focus returns to the invoking workflow.
+
+Record the outcome and the observed OS or hardware limitation for each required check that cannot run. Keep these records with the native results for the same source and archive.
+
 ## Distribution
 
 The verifier creates and re-opens an ad-hoc development archive. A normal user installation has separate Developer ID, notarization, Gatekeeper, signed archive and Homebrew acceptance. Preserve the existing cask and distribution identities until their verified replacement. Repository-only verification changes preserve the application version and build number.
