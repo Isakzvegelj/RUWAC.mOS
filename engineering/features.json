@@ -391,7 +391,7 @@
         "Tests/PreviewTunnelTests.swift",
         "Tests/Fixtures/workspace-endpoints.py"
       ],
-      "acceptance": "An isolated HTTP service behind host-key-pinned OpenSSH verifies loopback forwarding and cancellation of an earlier request during reconnect. External endpoints and browser handoff require separate acceptance."
+      "acceptance": "An isolated HTTP service behind host-key-pinned OpenSSH verifies loopback forwarding and cancellation of an earlier request during reconnect. The fixture publishes readiness after a real authenticated SSH command, and startup failures identify the setup phase. External endpoints and browser handoff require separate acceptance."
     }
   ]
 }
