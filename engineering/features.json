@@ -65,7 +65,7 @@
         "Tests/WorkspaceShortcutTests.swift",
         "Tests/Fixtures/terminal_input.py",
         "Tests/Fixtures/nested_mouse.py",
-        "Tests/Fixtures/nested_mouse_agent.c",
+        "Tests/Fixtures/nested_mouse_agent.c.txt",
         "Tests/Fixtures/atomic_paste.py"
       ],
       "acceptance": "A generated application toggles mouse reporting. Bracketed paste passes literal prefix bytes to the child without detaching the TUI. Eleven checks from primary RW-006 exercise wheel history, drag selection, middle paste and mouse reporting in a normal shell, a mouse-aware process and an alternate-screen agent. The RW-004 staging check verifies a single 1 MiB UTF-8 bracketed paste and refuses cross-connection, duplicate, malformed and expired commits without delivering extra input. The fixtures run against the packaged helper during native verification."
@@ -81,9 +81,10 @@
       "tests": [
         "NativeEngine/tests/macos-session.py",
         "Tests/Fixtures/protocol.py",
-        "Tests/Fixtures/terminal_input.py"
+        "Tests/Fixtures/terminal_input.py",
+        "Tests/Fixtures/checkpoint_consistency.py"
       ],
-      "acceptance": "An abrupt SIGKILL of the TUI preserves the generated receiver PID, pane and byte stream through reattachment. The portable fixture also runs against the packaged helper during native verification."
+      "acceptance": "An abrupt SIGKILL of the TUI preserves the generated receiver PID, pane and byte stream through reattachment. The RW-001 checkpoint fixture verifies per-pane isolation, alternate and primary history, resize, process identity while live, inert restoration and removal of a closed pane. Both fixtures run against the packaged helper during native verification."
     },
     {
       "id": "C07",
@@ -150,9 +151,10 @@
       "tests": [
         "NativeEngine/tests/macos-session.py",
         "Tests/Fixtures/client_focus.py",
-        "Tests/Fixtures/terminal_input.py"
+        "Tests/Fixtures/terminal_input.py",
+        "Tests/Fixtures/multiplexer_commands.py"
       ],
-      "acceptance": "The real TUI creates and navigates windows, sends a literal prefix to the selected child and detaches without ending it. The portable fixture also runs against the packaged helper during native verification."
+      "acceptance": "The real TUI creates and navigates windows, sends a literal prefix to the selected child and detaches without ending it. The five primary RW-003 groups also verify exact Screen and tmux-style command targets, literal input, buffer operations, pane and window control, and preservation of the original daemon and PTY. The compatibility lane repeats those commands against the pinned previous Mac engine."
     },
     {
       "id": "TUI-NESTED-WHEEL-STYLED-HISTORY",
