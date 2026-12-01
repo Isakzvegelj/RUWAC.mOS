@@ -110,6 +110,7 @@ jobs:
           result.update(
               source_commit=os.environ["GITHUB_SHA"],
               source_tree=subprocess.check_output(["git", "rev-parse", "HEAD^{tree}"], text=True).strip(),
+              source_archive_sha256=hashlib.sha256(subprocess.check_output(["git", "archive", "HEAD"])).hexdigest(),
               image=os.environ["FEDORA_IMAGE"],
               helper_sha256=hashlib.sha256(Path("App/Resources/RemoteRUWACSetup.sh").read_bytes()).hexdigest(),
               driver_sha256=hashlib.sha256(Path("Tests/Fixtures/fedora-copr-install.sh").read_bytes()).hexdigest(),
