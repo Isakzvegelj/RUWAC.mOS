@@ -30,6 +30,7 @@
     "Tests/Fixtures/terminal_input.py": "Adapt primary integration/spike.py cases C05, C06 and C11 to stable per-client selections, generated receiver windows and a private cross-platform PTY.",
     "Tests/Fixtures/nested_mouse.py": "Preserve all eleven assertions from primary ruwac/tests/integration/nested_mouse.py at 9c2d9d5d2f36be7cc9a9a73afbdd97a6baf58a07 using the private daemon and framed client. Both generated programs restore the tty. Compile the alternate-screen codex fixture as a native executable.",
     "Tests/Fixtures/atomic_paste.py": "Port primary ruwac/tests/integration/atomic_paste.py at 9c2d9d5d2f36be7cc9a9a73afbdd97a6baf58a07 to the shared framed client, private daemon and pinned receiver. Retain the real expiry and exact byte comparison.",
-    "Tests/Fixtures/checkpoint_consistency.py": "Port the seven primary ruwac/tests/integration/checkpoint_consistency.py cases at 9c2d9d5d2f36be7cc9a9a73afbdd97a6baf58a07, using process start observations available on Darwin and restarting a generated daemon with the same checkpoint file."
+    "Tests/Fixtures/checkpoint_consistency.py": "Port the seven primary ruwac/tests/integration/checkpoint_consistency.py cases at 9c2d9d5d2f36be7cc9a9a73afbdd97a6baf58a07, using process start observations available on Darwin and restarting a generated daemon with the same checkpoint file.",
+    "Tests/Fixtures/multiplexer_commands.py": "Port the five primary ruwac/tests/integration/multiplexer_commands.py groups at 9c2d9d5d2f36be7cc9a9a73afbdd97a6baf58a07, using the existing framed client and private daemon and retaining optional previous-engine coverage."
   }
 }

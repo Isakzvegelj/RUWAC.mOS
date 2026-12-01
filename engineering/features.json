@@ -143,9 +143,10 @@
       "tests": [
         "NativeEngine/tests/macos-session.py",
         "Tests/Fixtures/client_focus.py",
-        "Tests/Fixtures/terminal_input.py"
+        "Tests/Fixtures/terminal_input.py",
+        "Tests/Fixtures/multiplexer_commands.py"
       ],
-      "acceptance": "The real TUI creates and navigates windows, sends a literal prefix to the selected child and detaches without ending it. The portable fixture also runs against the packaged helper during native verification."
+      "acceptance": "The real TUI creates and navigates windows, sends a literal prefix to the selected child and detaches without ending it. The five primary RW-003 groups also verify exact Screen and tmux-style command targets, literal input, buffer operations, pane and window control, and preservation of the original daemon and PTY. The compatibility lane repeats those commands against the pinned previous Mac engine."
     },
     {
       "id": "TUI-NESTED-WHEEL-STYLED-HISTORY",
