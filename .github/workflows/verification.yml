@@ -36,6 +36,10 @@ on:
         description: Run the Fedora COPR migration fixture for this binary RPM version
         type: string
         default: ""
+      fedora_secret_service:
+        description: Run the Fedora Secret Service packaged-reader fixture
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -126,8 +130,53 @@ jobs:
           path: ${{ runner.temp }}/copr-result.json
           if-no-files-found: error
 
+  fedora-secret-service:
+    name: Fedora 44 Secret Service reader
+    if: inputs.fedora_secret_service
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      FEDORA_IMAGE: quay.io/fedora/fedora@sha256:af29a17808b9054b871db988171f0c6c6186306d5817bc2e60c3d257564634e4
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+      - name: Exercise the packaged reader against an isolated generated keyring
+        run: |
+          set -o pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          tar -cf - App/Resources/RemminaCredential.py Tests/Fixtures/fedora-secret-service-container.sh |
+            docker run --rm -i --platform linux/amd64 -e RUWAC_DISPOSABLE_FEDORA=1 "$FEDORA_IMAGE" \
+              /bin/bash -ec 'cd /tmp; tar -xf -; bash Tests/Fixtures/fedora-secret-service-container.sh App/Resources/RemminaCredential.py' \
+              > "$RUNNER_TEMP/secret-service.json"
+          python3 -B - <<'PYTHON'
+          import hashlib
+          import json
+          import os
+          from pathlib import Path
+          import subprocess
+
+          receipt = Path(os.environ["RUNNER_TEMP"]) / "secret-service.json"
+          result = json.loads(receipt.read_bytes())
+          if result.get("status") != "passed" or not result.get("private_runtime_bus"):
+              raise SystemExit("Unexpected Secret Service result.")
+          result.update(
+              source_commit=os.environ["GITHUB_SHA"],
+              source_tree=subprocess.check_output(["git", "rev-parse", "HEAD^{tree}"], text=True).strip(),
+              image=os.environ["FEDORA_IMAGE"],
+              helper_sha256=hashlib.sha256(Path("App/Resources/RemminaCredential.py").read_bytes()).hexdigest(),
+              driver_sha256=hashlib.sha256(Path("Tests/Fixtures/fedora-secret-service-container.sh").read_bytes()).hexdigest(),
+          )
+          receipt.write_text(json.dumps(result, indent=2) + "\n")
+          PYTHON
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: fedora-secret-service
+          path: ${{ runner.temp }}/secret-service.json
+          if-no-files-found: error
+
   native:
-    if: inputs.fedora_copr_version == ''
+    if: ${{ inputs.fedora_copr_version == '' && !inputs.fedora_secret_service }}
     name: macOS verification (${{ matrix.architecture }})
     strategy:
       fail-fast: false
