@@ -129,6 +129,19 @@ class NativeReceiptLogTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "privacy"):
             list(frames(encoded_path, commit, "arm64"))
 
+    def test_log_refuses_duplicate_keys_at_any_depth(self):
+        frames = run_path(str(Path(__file__).with_name("log-native-receipt.py")))["receipt_log_frames"]
+        commit = "a" * 40
+        receipt = {"schema": 1, "source_commit": commit, "executed_architecture": "arm64", "status": "passed"}
+        prefix = json.dumps(receipt)[:-1]
+        duplicate_inputs = (
+            prefix + ', "status": "passed"}',
+            prefix + ', "fixture": {"value": "first", "value": "last"}}',
+        )
+        for raw in duplicate_inputs:
+            with self.subTest(raw=raw), self.assertRaisesRegex(ValueError, "duplicate JSON key"):
+                next(frames(raw.encode(), commit, "arm64"))
+
 
 class NativeProvenanceTests(unittest.TestCase):
 
