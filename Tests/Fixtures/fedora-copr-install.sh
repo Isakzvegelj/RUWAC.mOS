@@ -3,13 +3,20 @@
 set -euo pipefail
 
 [[ ${RUWAC_DISPOSABLE_FEDORA:-} == 1 && -f /.dockerenv && $(id -u) == 0 ]]
-[[ $# == 2 && $2 =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+[[ $# == 3 && $2 =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && ( $3 == cli || $3 == desktop ) ]]
 grep -qx 'ID=fedora' /etc/os-release
 grep -qx 'VERSION_ID=44' /etc/os-release
 [[ $(uname -m) == x86_64 ]]
 helper=$1
 expected=$2
+scope=$3
 legacy=0.4.95
+packages=(ruwac)
+if [[ $scope == desktop ]]; then packages+=(ruwac-desktop); fi
+legacy_rpms=()
+for package in "${packages[@]}"; do
+    legacy_rpms+=("$package-$legacy-1.fc44")
+done
 scratch=$(mktemp -d)
 stage=setup
 daemon=
@@ -41,6 +48,16 @@ installed_version() {
     rpm -q --qf '%{VERSION}\n' "$1"
 }
 
+require_installed_scope() {
+    local version=$1 package
+    for package in "${packages[@]}"; do
+        [[ $(installed_version "$package") == "$version" ]] || return 1
+    done
+    if [[ $scope == cli ]]; then
+        ! rpm -q ruwac-desktop >/dev/null 2>&1
+    fi
+}
+
 require_repo_signatures() {
     python3 - "$1" <<'PYTHON'
 import configparser
@@ -63,8 +80,8 @@ protect_dnf_state() {
 stage=legacy-install
 dnf -y copr enable zvegelj/ruwac >&2
 require_repo_signatures ruwac
-dnf -y install "ruwac-$legacy-1.fc44" >&2
-[[ $(installed_version ruwac) == "$legacy" ]]
+dnf -y install "${legacy_rpms[@]}" >&2
+require_installed_scope "$legacy"
 # Record an actual live, daemon-owned process before the RPM replacement.
 fixture_cli serve >"$scratch/daemon.log" 2>&1 &
 daemon=$!
@@ -85,7 +102,7 @@ stage=protected-state
 protect_dnf_state
 stage=upgrade
 runuser -u fixture -- /bin/bash "$helper" ruwac unused-bootstrap >&2
-[[ $(installed_version ruwac) == "$expected" ]]
+require_installed_scope "$expected"
 require_repo_signatures apps
 after=$(fixture_cli health --json | python3 -c 'import json,sys; print(json.load(sys.stdin)["result"]["pid"])')
 [[ $before == "$after" && $socket_before == "$(stat -c '%d:%i' "$socket")" ]]
@@ -95,17 +112,20 @@ current=$(runuser -u fixture -- /bin/bash "$helper" ruwac unused-bootstrap)
 [[ $current == *'Checking the Fedora COPR package update as administrator'* ]]
 [[ $current == *'COPR package is current.'* ]]
 stage=signature-check
-signature=$(rpm -q --qf '%{RSAHEADER:pgpsig}\n' ruwac)
-[[ $signature == *'Key ID '* ]]
+for package in "${packages[@]}"; do
+    signature=$(rpm -q --qf '%{RSAHEADER:pgpsig}\n' "$package")
+    [[ $signature == *'Key ID '* ]]
+done
 stage=receipt
 dnf_version=$(dnf --version)
-python3 - "$legacy" "$expected" "${dnf_version%%$'\n'*}" <<'PY'
+python3 - "$legacy" "$expected" "${dnf_version%%$'\n'*}" "$scope" "${packages[@]}" <<'PY'
 import json
 import sys
-before, after, dnf = sys.argv[1:]
+before, after, dnf, scope, *packages = sys.argv[1:]
 print(json.dumps({
     "status": "passed", "distribution": "fedora-44-x86_64",
     "dnf": dnf, "before": before, "after": after,
+    "scope": scope, "packages": packages,
     "original_daemon_and_socket_preserved": True,
     "protected_package_state_and_elevated_query": True,
     "gpg_checks_enabled_and_installed_rpm_has_signature_header": True,
