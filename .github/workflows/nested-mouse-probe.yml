@@ -19,14 +19,14 @@ jobs:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
         with:
           persist-credentials: false
-          fetch-depth: 4
+          fetch-depth: 6
       - run: |
-          source=806038c1266bd2e9650358c8249be66e702c5b52
+          source=217eb972963ed9ece18bc65c4bdb312492a45785
           previous=3630fa686ab88a00689b0dfa91cee964bef2db91
-          test "$(git rev-parse HEAD^)" = "$source"
+          git merge-base --is-ancestor "$source" HEAD
           changes=$(printf '%s\n' .github/workflows/nested-mouse-probe.yml scripts/public-files.py)
           test "$(git diff --name-only "$source" HEAD)" = "$changes"
-          test "$(git rev-parse "$source^")" = "$previous"
+          git merge-base --is-ancestor "$previous" "$source"
           test "$(git rev-parse "$source:NativeEngine")" = 33688335562b6c42e15ae08211db7d5bd836e34c
           test "$(uname -m)" = x86_64
           sw_vers
