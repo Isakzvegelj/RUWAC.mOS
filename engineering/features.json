@@ -327,7 +327,7 @@
         "scripts/test-native-results.py",
         "Distribution/package-app.sh"
       ],
-      "acceptance": "Native receipts retain the macOS and Xcode build identities and Rust version even when later checks fail."
+      "acceptance": "Native receipts retain the macOS and Xcode build identities and Rust version even when later checks fail. Exact-environment replay checks the previously recorded source, verifier, architecture and build tools before building."
     },
     {
       "id": "MAC-REAL-HOST",
