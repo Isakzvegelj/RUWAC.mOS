@@ -174,8 +174,11 @@
       "status": "fixture-verified",
       "tests": [
         "Tests/RemoteRUWACSetupTests.swift",
-        "Tests/Fixtures/copr_update.py"
-      ]
+        "Tests/Fixtures/copr_update.py",
+        "Tests/Fixtures/fedora-copr-install.sh",
+        ".github/workflows/verification.yml"
+      ],
+      "acceptance": "The optional Fedora 44 x86_64 job runs an actual legacy COPR migration against an existing daemon with protected DNF state. The portable fixture also checks the installed desktop package path."
     },
     {
       "id": "MAC-REMMINA-CREDENTIALS",
