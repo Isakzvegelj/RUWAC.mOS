@@ -56,6 +56,17 @@ def verify_app_resources(source, *apps):
     return expected
 
 
+def native_toolchain():
+    observed = {
+        "macos_build": read("/usr/bin/sw_vers", "-buildVersion"),
+        "xcode": read("xcodebuild", "-version"),
+        "rust": read("rustc", "--version"),
+    }
+    if not all(observed.values()):
+        raise RuntimeError("The native toolchain did not report its build identity.")
+    return observed
+
+
 def verification_driver(source):
     digests = {}
     for filename in ("scripts/verify-macos.py", "scripts/xctest_crash.py"):
@@ -210,6 +221,10 @@ def verify(args, checkpoint):
     translated = subprocess.run(["sysctl", "-in", "sysctl.proc_translated"], capture_output=True, text=True)
     if translated.stdout.strip() == "1":
         raise ValueError("Run verification using a native shell, outside Rosetta.")
+
+    toolchain = native_toolchain()
+    checkpoint.update(toolchain)
+    write_receipt(output, checkpoint)
 
     # The standard macOS user temp path can exceed sockaddr_un.sun_path.
     env = {**os.environ, "MACOSX_DEPLOYMENT_TARGET": "14.0", "PYTHONDONTWRITEBYTECODE": "1",
@@ -437,8 +452,8 @@ def verify(args, checkpoint):
         "upstream_commit": upstream["commit"], "upstream_product_version": upstream["product_version"],
         "contract_revision": upstream["contract_revision"], "mac_port_version": version,
         "apple_marketing_version": metadata["CFBundleShortVersionString"], "apple_build": metadata["CFBundleVersion"],
-        "built_architectures": arches, "executed_architecture": arch, "macos": platform.mac_ver()[0],
-        "xcode": read("xcodebuild", "-version"), "rust": read("rustc", "--version"),
+        "built_architectures": arches, "executed_architecture": arch, "macos": checkpoint["macos"],
+        **toolchain,
         "fixture_profile": "generated local SSH, PTY and RDP; simulated provider installers",
         "older_engine_tests_enabled": bool(args.older_engine), "previous_port_tests_enabled": bool(args.previous_engine),
         "checks": completed, "app_tests": app_tests, "required_app_test_results": required_results,

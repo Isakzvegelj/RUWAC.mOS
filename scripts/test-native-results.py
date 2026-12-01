@@ -93,6 +93,27 @@ class NativeResultsTests(unittest.TestCase):
 
 
 class NativeProvenanceTests(unittest.TestCase):
+
+    def test_native_toolchain_records_the_full_build_identity(self):
+        observe = verifier["native_toolchain"]
+        commands = {
+            ("/usr/bin/sw_vers", "-buildVersion"): "24G830",
+            ("xcodebuild", "-version"): "Xcode 26.3\nBuild version 17C529",
+            ("rustc", "--version"): "rustc 1.100.1 (generated)",
+        }
+        with patch.dict(observe.__globals__, {"read": lambda *command: commands[command]}):
+            self.assertEqual(observe(), {
+                "macos_build": commands["/usr/bin/sw_vers", "-buildVersion"],
+                "xcode": commands["xcodebuild", "-version"],
+                "rust": commands["rustc", "--version"],
+            })
+            for command, version in tuple(commands.items()):
+                with self.subTest(command=command):
+                    commands[command] = ""
+                    with self.assertRaisesRegex(RuntimeError, "build identity"):
+                        observe()
+                    commands[command] = version
+
     def test_driver_requires_the_committed_verifier_and_its_diagnostics_module(self):
         driver = verifier["verification_driver"]
         with TemporaryDirectory() as temp:
