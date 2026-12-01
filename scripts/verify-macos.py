@@ -442,6 +442,8 @@ def verify(args, checkpoint):
         raise RuntimeError("Packaged application and engine version disagree.")
 
     python("protocol-receiver", "Tests/Fixtures/protocol.py", engine)
+    if args.protocol_separate_account:
+        python("protocol-separate-account", "Tests/Fixtures/protocol.py", engine, "--separate-account")
     python("image-staging", "Tests/Fixtures/image_stage.py", engine)
     with tempfile.TemporaryDirectory(prefix="rwfocus-", dir="/private/tmp") as focus_fixture:
         python("terminal-focus", "Tests/Fixtures/client_focus.py", "--binary", engine, "--evidence", focus_fixture)
@@ -555,6 +557,8 @@ if __name__ == "__main__":
     parser.add_argument("output", type=Path)
     parser.add_argument("--universal", action="store_true")
     parser.add_argument("--lint", action="store_true", help="Run the native Clippy checks as well.")
+    parser.add_argument("--protocol-separate-account", action="store_true",
+                        help="Check protocol socket isolation using a distinct non-root account on a disposable Mac.")
     parser.add_argument("--show-failures", action="store_true",
                         help="Print a short failing check log in controlled CI environments.")
     parser.add_argument("--expect-arch", choices=["arm64", "x86_64"])

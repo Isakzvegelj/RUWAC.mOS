@@ -1,5 +1,6 @@
 """macOS adapter for selected cases in the primary RUWAC acceptance matrix."""
 from concurrent.futures import ThreadPoolExecutor
+import argparse
 import json
 import os
 from pathlib import Path
@@ -238,7 +239,7 @@ def verify_request_frame_limit(endpoint, expected_pid):
             assert peer.stream.recv(1) == b"", f"Frame of {size} bytes was not refused"
 
 
-def verify(binary):
+def verify(binary, *, separate_account=False):
     receiver = Path(__file__).parent / "primary/receiver.py"
     temporary_root = "/private/tmp" if sys.platform == "darwin" else None
     with tempfile.TemporaryDirectory(prefix="ruwac-protocol-", dir=temporary_root) as directory:
@@ -257,6 +258,10 @@ def verify(binary):
         try:
             eventually(lambda: endpoint.exists() and request("health")["ok"])
             verify_listener_ownership(cli, env, endpoint, request, engine)
+            if separate_account:
+                from protocol_peer import verify_separate_account
+
+                verify_separate_account(endpoint, request, engine)
             verify_primary_wire_vectors(endpoint)
             verify_request_frame_limit(endpoint, engine.pid)
             assert request("health")["pid"] == engine.pid
@@ -317,4 +322,9 @@ def verify(binary):
 
 
 if __name__ == "__main__":
-    verify(sys.argv[1])
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("binary")
+    parser.add_argument("--separate-account", action="store_true",
+                        help="Also test refusal of the distinct nobody account on a disposable host.")
+    args = parser.parse_args()
+    verify(args.binary, separate_account=args.separate_account)

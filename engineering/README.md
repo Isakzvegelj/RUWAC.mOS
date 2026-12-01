@@ -26,6 +26,10 @@ The native verifier records the required suite and case identifiers from the Xco
 
 A manual workflow run can select `macos-15` for Apple silicon with `arm_runner` and `macos-15-intel` for Intel with `intel_runner`. Both standard macOS 15 images select Xcode 26.3 for Metal Toolchain support. Use the same reviewed application and test source when comparing the Open panel on different macOS builds. Each selected job runs the full native verification. A separate comparison can use the manual `intel_only` input while an Apple silicon run is already in progress. This yields Intel evidence for the selected source. The job log records the macOS build before installing build tools.
 
+## Separate-account protocol acceptance
+
+On a disposable host, run the packaged protocol fixture with `python3 -B Tests/Fixtures/protocol.py /path/to/ruwac --separate-account`. A full native verification accepts `--protocol-separate-account` and records its result as `protocol-separate-account`. The two non-root accounts must be distinct, and the fixture owner needs permission to invoke Python through `sudo -n -u nobody`. The fixture starts a new daemon with generated inputs. It checks refusal through the private directory, makes only that generated socket reachable long enough to check the daemon's peer UID gate, restores both modes, and checks that the original daemon still answers the owner.
+
 ## Fedora Secret Service acceptance
 
 Use a disposable Fedora guest with a dedicated non-root account named `fixture`, a running systemd user D-Bus, host-key-pinned SSH exposed on a Mac loopback port, and the Fedora `libsecret` and `gnome-keyring` packages. Use an isolated guest without host folder or SSH agent sharing. Keep its private identity and pinned host key files outside the checkout. Ensure the guest user session persists between SSH invocations.
