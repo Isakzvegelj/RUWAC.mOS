@@ -115,25 +115,72 @@ class InstallVerificationTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "bytes differ"):
             install.check_installed_cli(app, checksum, "0.4.95m2", "x86_64", run)
 
+    def test_homebrew_writes_a_final_log_result_only_after_success(self):
+        previous = self.root / "previous.zip"
+        candidate = self.root / "candidate.zip"
+        previous.touch()
+        candidate.touch()
+        release = {"commit": "1" * 40, "tag": "v0.4.95m2"}
+
+        for success in (True, False):
+            with self.subTest(success=success):
+                out = self.root / str(success)
+                argv = ["verify-install.py", "--brew", str(self.root / "brew"),
+                        "--candidate", str(candidate), "--candidate-sha256", "2" * 64,
+                        "--previous", str(previous), "--previous-release-build", "35",
+                        "--source-commit", release["commit"], "--port-version", "0.4.95m2",
+                        "--output", str(out)]
+
+                def qualify(brew, output, previous_zip, candidate_zip, port, old, new, receipt, log):
+                    receipt["architecture"] = "arm64"
+                    print("Generated cleanup check", file=log)
+                    if not success:
+                        raise ValueError("Generated cleanup failure")
+
+                with (patch.object(install.sys, "argv", argv),
+                      patch.object(install.sys, "stderr"),
+                      patch.object(install.os, "umask"),
+                      patch.object(install.platform, "system", return_value="Darwin"),
+                      patch.object(install, "inspect_archive", side_effect=[{"build": 1}, {"build": 36}]),
+                      patch.object(install, "verify_release_ref", return_value=release),
+                      patch.object(install, "qualify", side_effect=qualify)):
+                    self.assertEqual(install.main(), 0 if success else 1)
+
+                receipt = json.loads((out / "receipt.json").read_text())
+                log = out / "install.log"
+                self.assertEqual(log.read_text().splitlines()[0], "Generated cleanup check")
+                if success:
+                    self.assertEqual(receipt["result"], "passed")
+                    self.assertEqual(log.read_text().splitlines()[-1], install.rehearsal_result_line(receipt))
+                    self.assertEqual(install.file_digest(log), receipt["install_log_sha256"])
+                else:
+                    self.assertEqual(receipt["result"], "failed")
+                    self.assertEqual(log.read_text(), "Generated cleanup check\n")
+
     def test_compares_both_rehearsals_and_rejects_mismatched_evidence(self):
         commit, archive_sha = "1" * 40, "2" * 64
         helper_sha = "3" * 64
         port = "0.4.95m2"
         paths = []
         receipts = []
+
+        def write_rehearsal(path, receipt):
+            log = path.with_name("install.log")
+            log.write_text("Generated rehearsal log\n" + install.rehearsal_result_line(receipt) + "\n")
+            receipt["install_log_sha256"] = install.file_digest(log)
+            path.write_text(json.dumps(receipt))
+
         for architecture in ("arm64", "x86_64"):
             root = self.root / architecture
             root.mkdir()
             path = root / "receipt.json"
             paths.append(path)
-            log = root / "install.log"
-            log.write_text(f"Generated {architecture} log")
             current = {
                 "architecture": architecture, "mode": "homebrew", "result": "passed",
                 "source_commit_from_signing_record": commit, "release_ref": {"commit": commit, "tag": f"v{port}"},
                 "port_version": port, "previous_release_build": 35,
                 "verifier_sha256": install.file_digest(Path(install.__file__)),
-                "install_log_sha256": install.file_digest(log), "macos": "15.7.9", "macos_build": "24G830",
+                "macos": "15.7.9", "macos_build": "24G830",
                 "candidate_archive": {"archive_sha256": archive_sha, "version": "0.4.952", "build": 36,
                                       "bundle_files": dict.fromkeys((install.PLIST, *self.executables), helper_sha)},
                 "previous_archive": {"archive_sha256": install.PUBLISHED_SHA, "version": "0.1.0", "build": 1,
@@ -145,7 +192,7 @@ class InstallVerificationTests(unittest.TestCase):
                 if build == 36:
                     current[stage]["native_cli"] = native
             receipts.append(current)
-            path.write_text(json.dumps(current))
+            write_rehearsal(path, current)
 
         def compare():
             return install.compare_install_receipts(*paths, commit, archive_sha)
@@ -154,6 +201,10 @@ class InstallVerificationTests(unittest.TestCase):
         self.assertEqual(summary["source_commit"], commit)
         self.assertEqual(summary["candidate_sha256"], archive_sha)
         self.assertEqual(set(summary["native_receipts"]), {"arm64", "x86_64"})
+        edited = dict(receipts[1], macos="26.6.1", macos_build="25G76")
+        paths[1].write_text(json.dumps(edited))
+        with self.assertRaisesRegex(ValueError, "final rehearsal result differs"):
+            compare()
         cases = (
             (("architecture",), "arm64", "native x86_64"),
             (("release_ref", "commit"), "5" * 40, "source commit"),
@@ -170,12 +221,17 @@ class InstallVerificationTests(unittest.TestCase):
             for key in keys[:-1]:
                 node = node[key]
             node[keys[-1]] = value
-            paths[1].write_text(json.dumps(changed))
+            write_rehearsal(paths[1], changed)
             with self.subTest(keys=keys), self.assertRaisesRegex(ValueError, message):
                 compare()
-        paths[1].write_text(json.dumps(receipts[1]))
-        paths[1].with_name("install.log").write_text("Modified test log")
+        write_rehearsal(paths[1], receipts[1])
+        log = paths[1].with_name("install.log")
+        log.write_text("Modified test log")
         with self.assertRaisesRegex(ValueError, "install log digest differs"):
+            compare()
+        edited["install_log_sha256"] = install.file_digest(log)
+        paths[1].write_text(json.dumps(edited))
+        with self.assertRaisesRegex(ValueError, "final rehearsal result differs"):
             compare()
 
     def test_checks_checksum_and_executable_mode(self):
