@@ -178,6 +178,21 @@ def verify_subscription(endpoint, request, session, pane, recorded, expected):
     return expected
 
 
+def verify_listener_ownership(cli, env, endpoint, request, daemon):
+    socket_path = endpoint.lstat()
+    lock = endpoint.with_suffix(".lock").lstat()
+    assert stat.S_ISSOCK(socket_path.st_mode) and stat.S_IMODE(socket_path.st_mode) == 0o600
+    assert stat.S_ISREG(lock.st_mode) and stat.S_IMODE(lock.st_mode) == 0o600
+    assert socket_path.st_uid == lock.st_uid == os.getuid() and lock.st_nlink == 1
+    assert request("health")["pid"] == daemon.pid
+
+    duplicate = subprocess.run(cli + ["serve"], env=env, capture_output=True, timeout=6)
+    assert duplicate.returncode != 0 and b"daemon already owns start lock" in duplicate.stderr
+    current = endpoint.lstat()
+    assert (current.st_dev, current.st_ino) == (socket_path.st_dev, socket_path.st_ino)
+    assert request("health")["pid"] == daemon.pid
+
+
 def verify(binary):
     receiver = Path(__file__).parent / "primary/receiver.py"
     temporary_root = "/private/tmp" if sys.platform == "darwin" else None
@@ -196,15 +211,14 @@ def verify(binary):
 
         try:
             eventually(lambda: endpoint.exists() and request("health")["ok"])
-            mode = endpoint.stat()
-            assert mode.st_uid == os.getuid() and stat.S_IMODE(mode.st_mode) == 0o600
+            verify_listener_ownership(cli, env, endpoint, request, engine)
             request("health", version=1, error="VERSION")
             with socket.socket(socket.AF_UNIX) as stream:
                 stream.settimeout(6)
                 stream.connect(str(endpoint))
                 stream.sendall(struct.pack(">I", 0))
                 assert stream.recv(1) == b""
-            print("C07 Mac socket ownership, frame length and version rejection")
+            print("C07 private socket and lock ownership, duplicate daemon refusal, frame length and version rejection")
 
             created = request("session.create", {
                 "name": "Mac protocol fixture",

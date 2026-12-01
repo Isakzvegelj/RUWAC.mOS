@@ -92,7 +92,8 @@
       "status": "partial",
       "tests": [
         "Tests/Fixtures/protocol.py"
-      ]
+      ],
+      "acceptance": "Generated same-user verification checks private socket and lock permissions, a refused duplicate daemon start and the unchanged original socket and listener. Separate-account behavior retains its own acceptance scope."
     },
     {
       "id": "C08",
@@ -262,7 +263,8 @@
       "tests": [
         "Tests/AgentsAndAppearanceTests.swift",
         "Tests/provider-launch-fixture.py",
-        "Tests/Fixtures/provider_pty.py"
+        "Tests/Fixtures/provider_pty.py",
+        "Tests/Fixtures/test-provider-pty.py"
       ]
     },
     {
