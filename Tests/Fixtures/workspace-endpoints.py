@@ -1,7 +1,15 @@
 import getpass, hashlib, json, pathlib, plistlib, socket, subprocess, sys, time, uuid
 
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from socketserver import TCPServer
 from threading import Thread
+
+class PreviewServer(ThreadingHTTPServer):
+    def server_bind(self):
+        # The generated endpoint is always numeric loopback.
+        TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address
+
 
 class PreviewHandler(BaseHTTPRequestHandler):
     def do_GET(self):
@@ -30,7 +38,7 @@ def startup(stage):
 
 
 startup("preview-http-bind")
-preview = ThreadingHTTPServer(("127.0.0.1", 0), PreviewHandler)
+preview = PreviewServer(("127.0.0.1", 0), PreviewHandler)
 preview_port = preview.server_port
 (root / "preview-port").write_text(str(preview_port))
 username = getpass.getuser()
