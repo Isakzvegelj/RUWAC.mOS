@@ -1,6 +1,7 @@
 import AppKit
 import Darwin
 import Foundation
+import SwiftUI
 import Testing
 @testable import RUWAC
 
@@ -184,6 +185,56 @@ struct WorkspaceInventoryTests {
         #expect(owner.rootLayouts.first { $0.tabIdentity == splitID }?.tabIDs == [terminal.id, files.id])
         #expect(owner.rootLayouts.first { $0.tabIdentity != splitID }?.tabIDs == extras.map(\.id))
         #expect(owner.selected == files.id)
+    }
+
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["RUWAC_DYNAMIC_RDP_FIXTURE"] != nil))
+    func startsDynamicRemoteDesktopAtItsAllocatedViewport() async throws {
+        let env = ProcessInfo.processInfo.environment
+        let fixture = URL(filePath: try #require(env["RUWAC_DYNAMIC_RDP_FIXTURE"]))
+        let ports = try JSONDecoder().decode(RDPFixturePorts.self, from: Data(contentsOf: fixture))
+        let port = try #require(ports.ports.first)
+        let preferences = URL(filePath: try #require(env["RUWAC_WINDOW_FIXTURE_PLIST"]))
+        let values = try PropertyListDecoder().decode([String: Data].self, from: Data(contentsOf: preferences))
+        let data = try #require(values["mac-machines-v1"])
+        var machine = try #require(JSONDecoder().decode([Machine].self, from: data).first)
+        var profile = machine.profile
+        let priorPort = try #require(profile.rdp.port)
+        let trust = try #require(profile.rdp.trust)
+        profile.rdp.port = port
+        profile.rdp.trust = trust.replacingOccurrences(of: "@\(priorPort):", with: "@\(port):")
+        profile.rdp.display = .dynamic
+        machine.details = profile
+        machine.groupCredentials = GroupCredentialRouting(sshAccount: nil,
+            rdpSource: .init(id: machine.id, settings: profile.rdp), sshIssue: nil, rdpIssue: nil)
+
+        func canvas(in view: NSView) -> RDPImageView? {
+            if let canvas = view as? RDPImageView { return canvas }
+            return view.subviews.lazy.compactMap { canvas(in: $0) }.first
+        }
+
+        let worker = RDPWorker()
+        var credentialReads = 0
+        let workspace = RemoteDesktopWorkspace(machine: machine, active: false, worker: worker, readServicePassword: { _, _ in
+            credentialReads += 1
+            return "generated-local-only"
+        }) { _ in
+            Issue.record("The fixture certificate should already be pinned.")
+        }
+        let bounds = NSRect(x: 0, y: 0, width: 802, height: 544)
+        let window = NSWindow(contentRect: bounds, styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        let hosting = NSHostingView(rootView: workspace)
+        window.contentView = hosting
+        window.setContentSize(bounds.size)
+        window.orderFront(nil)
+        defer { worker.close(); window.close() }
+
+        let image = try await waitUntil { worker.frame }
+        let allocated = try await waitUntil { canvas(in: hosting).flatMap { RDPViewportSize($0.bounds.size) } }
+        #expect(credentialReads == 1)
+        #expect(allocated.width != 1_280)
+        #expect(image.width == allocated.width)
+        #expect(image.height == allocated.height)
     }
 
     @Test(.enabled(if: ProcessInfo.processInfo.environment["RUWAC_WINDOW_FIXTURE_PLIST"] != nil))
