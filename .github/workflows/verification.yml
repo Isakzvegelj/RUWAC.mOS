@@ -5,6 +5,11 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      fedora_copr_version:
+        description: Run the Fedora COPR migration fixture for this binary RPM version
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -45,7 +50,55 @@ jobs:
           "$RUNNER_TEMP/validators/gitleaks" dir . --config scripts/gitleaks.toml --no-banner --redact > "$RUNNER_TEMP/scan.log" 2>&1 || { echo 'Secret scan failed. Inspect privately.'; exit 1; }
           "$RUNNER_TEMP/validators/gitleaks" git . --config scripts/gitleaks.toml --log-opts=--all --no-banner --redact > "$RUNNER_TEMP/history.log" 2>&1 || { echo 'Git history secret scan failed. Inspect privately.'; exit 1; }
 
+  fedora-copr:
+    name: Fedora 44 COPR upgrade
+    if: inputs.fedora_copr_version != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      FEDORA_IMAGE: quay.io/fedora/fedora@sha256:af29a17808b9054b871db988171f0c6c6186306d5817bc2e60c3d257564634e4
+      EXPECTED_VERSION: ${{ inputs.fedora_copr_version }}
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+      - name: Rehearse the signed COPR migration in a disposable Fedora container
+        run: |
+          set -o pipefail
+          [[ "$EXPECTED_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          tar -cf - App/Resources/RemoteRUWACSetup.sh Tests/Fixtures/fedora-copr-install.sh |
+            docker run --rm -i --platform linux/amd64 -e RUWAC_DISPOSABLE_FEDORA=1 "$FEDORA_IMAGE" \
+              /bin/bash -ec 'cd /tmp; tar -xf -; bash Tests/Fixtures/fedora-copr-install.sh App/Resources/RemoteRUWACSetup.sh "$1"' \
+              fixture "$EXPECTED_VERSION" > "$RUNNER_TEMP/copr-result.json"
+          python3 -B - <<'PY'
+          import hashlib
+          import json
+          import os
+          from pathlib import Path
+          import subprocess
+
+          receipt = Path(os.environ["RUNNER_TEMP"]) / "copr-result.json"
+          result = json.loads(receipt.read_bytes())
+          if result.get("status") != "passed" or result.get("after") != os.environ["EXPECTED_VERSION"]:
+              raise SystemExit("Unexpected Fedora COPR result.")
+          result.update(
+              source_commit=os.environ["GITHUB_SHA"],
+              source_tree=subprocess.check_output(["git", "rev-parse", "HEAD^{tree}"], text=True).strip(),
+              image=os.environ["FEDORA_IMAGE"],
+              helper_sha256=hashlib.sha256(Path("App/Resources/RemoteRUWACSetup.sh").read_bytes()).hexdigest(),
+              driver_sha256=hashlib.sha256(Path("Tests/Fixtures/fedora-copr-install.sh").read_bytes()).hexdigest(),
+          )
+          receipt.write_text(json.dumps(result, indent=2) + "\n")
+          PY
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: fedora-copr-upgrade
+          path: ${{ runner.temp }}/copr-result.json
+          if-no-files-found: error
+
   native:
+    if: inputs.fedora_copr_version == ''
     name: macOS verification (${{ matrix.architecture }})
     strategy:
       fail-fast: false
