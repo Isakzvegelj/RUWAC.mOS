@@ -388,9 +388,10 @@
       "status": "partial",
       "tests": [
         "Tests/PreviewTunnelTests.swift",
-        "Tests/Fixtures/workspace-endpoints.py"
+        "Tests/Fixtures/workspace-endpoints.py",
+        "scripts/test-native-results.py"
       ],
-      "acceptance": "An isolated HTTP service behind host-key-pinned OpenSSH verifies loopback forwarding and cancellation of an earlier request during reconnect. The fixture binds numeric loopback without name resolution and publishes readiness after a real authenticated SSH command. Startup failures identify the setup phase. External endpoints and browser handoff require separate acceptance."
+      "acceptance": "An isolated HTTP service behind host-key-pinned OpenSSH verifies loopback forwarding and cancellation of an earlier request during reconnect. The fixture binds numeric loopback without name resolution and publishes readiness after a real authenticated SSH command. Startup failures identify the setup phase. Both architectures require the reconnect case in the native receipt. External endpoints and browser handoff require separate acceptance."
     }
   ]
 }
