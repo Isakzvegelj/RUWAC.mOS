@@ -32,7 +32,11 @@ def attached_tui(binary, endpoint, session, environment):
         )
         yield master
         os.write(master, b"\x01d")
-        assert process.wait(timeout=5) == 0, "Mouse fixture could not detach the TUI"
+        deadline = time.monotonic() + 5
+        while process.poll() is None and time.monotonic() < deadline:
+            # Final redraws and restoration escapes must drain before exit.
+            read_output(master, 0.05)
+        assert process.poll() == 0, "Mouse fixture could not detach the TUI"
     finally:
         if process is not None and process.poll() is None:
             process.kill()
