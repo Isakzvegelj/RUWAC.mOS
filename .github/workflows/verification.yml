@@ -45,6 +45,10 @@ on:
         description: Run the Fedora COPR install and upgrade fixtures for this binary RPM version
         type: string
         default: ""
+      fedora_copr_additional_chroots:
+        description: Select the pinned Fedora 43 and Rawhide COPR containers
+        type: boolean
+        default: false
       protocol_separate_account:
         description: Verify the packaged protocol socket using two non-root runner accounts
         type: boolean
@@ -104,13 +108,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        fedora:
-          - release: 44
-            image: quay.io/fedora/fedora@sha256:af29a17808b9054b871db988171f0c6c6186306d5817bc2e60c3d257564634e4
-            artifact_prefix: fedora-copr
-          - release: 45
-            image: quay.io/fedora/fedora@sha256:d4eed00dd63f7975730f283eecf48401025802f2f1f2c5f584b3c5340196b550
-            artifact_prefix: fedora45-copr
+        fedora: ${{ fromJSON(inputs.fedora_copr_additional_chroots &&
+          '[{"release":"43","image":"quay.io/fedora/fedora@sha256:4d5207516e85cb2b3a7b86a2733060e1418f6f92bfeabe789513320d528bdac2","artifact_prefix":"fedora-43-copr"},
+            {"release":"rawhide","image":"quay.io/fedora/fedora@sha256:62e7b6e6db49afe0757cfa141e297c2e4c17083ee777d1b7005023bc94f3e6c6","artifact_prefix":"fedora-rawhide-copr"}]' ||
+          '[{"release":"44","image":"quay.io/fedora/fedora@sha256:af29a17808b9054b871db988171f0c6c6186306d5817bc2e60c3d257564634e4","artifact_prefix":"fedora-copr"},
+            {"release":"45","image":"quay.io/fedora/fedora@sha256:d4eed00dd63f7975730f283eecf48401025802f2f1f2c5f584b3c5340196b550","artifact_prefix":"fedora45-copr"}]') }}
         transaction:
           - operation: install
             scope: cli
@@ -148,9 +150,11 @@ jobs:
 
           receipt = Path(os.environ["RUNNER_TEMP"]) / "copr-result.json"
           result = json.loads(receipt.read_bytes())
+          releases = {"43": "43", "44": "44", "45": "45", "rawhide": "46"}
           if (result.get("status") != "passed" or result.get("after") != os.environ["EXPECTED_VERSION"]
                   or result.get("scope") != os.environ["PACKAGE_SCOPE"]
                   or result.get("operation") != os.environ["COPR_OPERATION"]
+                  or result.get("fedora_version_id") != releases[os.environ["FEDORA_RELEASE"]]
                   or result.get("distribution") != f"fedora-{os.environ['FEDORA_RELEASE']}-x86_64"):
               raise SystemExit("Unexpected Fedora COPR result.")
           result.update(
