@@ -188,8 +188,10 @@
       "tests": [
         "Tests/RemminaCredentialImportTests.swift",
         "Tests/RemminaBulkCredentialsTests.swift",
-        "Tests/Fixtures/fedora-secret-service.sh"
-      ]
+        "Tests/Fixtures/fedora-secret-service.sh",
+        "Tests/Fixtures/fedora-secret-service-container.sh"
+      ],
+      "acceptance": "The disposable Fedora 44 reader fixture checks exact Unicode and scoped refusals against the same user’s real Secret Service. The optional native fixture covers retrieval over pinned SSH with a persistent Fedora user bus."
     },
     {
       "id": "MAC-FILES",
