@@ -41,6 +41,10 @@ elif tool == "ditto":
             binary.chmod(0o755)
         if role == "tampered":
             (bundle / "Contents/Helpers/ruwac").write_text("tampered")
+        if role == "altered-resource":
+            (bundle / "Contents/Resources/fixture.txt").write_text("different resource bytes")
+        if role == "extra-resource":
+            (bundle / "Contents/Resources/extra.txt").write_text("unexpected packaged file")
 elif role == "missing-ticket" and tool == "xcrun" and "extracted" in args[-1]:
     sys.exit(1)
 elif role == "gatekeeper" and tool == "spctl" and "extracted" in args[-1]:
@@ -62,7 +66,11 @@ with tempfile.TemporaryDirectory() as work:
         exe.parent.mkdir(exist_ok=True, parents=True)
         exe.write_text(exe.name)
         exe.chmod(0o755)
-    for case in ("good", "wrong-id", "wrong-authority", "wrong-team", "tampered", "missing-ticket", "gatekeeper", "symlink", "missing-slice", "missing-runtime"):
+    resource = contents / "Resources/fixture.txt"
+    resource.parent.mkdir()
+    resource.write_text("original resource")
+    for case in ("good", "wrong-id", "wrong-authority", "wrong-team", "tampered", "altered-resource",
+                 "extra-resource", "missing-ticket", "gatekeeper", "symlink", "missing-slice", "missing-runtime"):
         (contents / "Info.plist").write_bytes(plistlib.dumps({
             "CFBundleShortVersionString": "0.4.94",
             "CFBundleIdentifier": "com.pzb.ruwac.mac.verify" if case == "wrong-id" else "com.pzb.ruwac.mac",
@@ -89,4 +97,6 @@ with tempfile.TemporaryDirectory() as work:
             assert calls.count("stapler validate") == calls.count("--assess --type execute") == 2
         else:
             assert result.returncode != 0 and (not out.exists() or not list(out.iterdir())), case
+            if case in {"tampered", "altered-resource", "extra-resource"}:
+                assert b"The extracted application differs from the verified bundle." in result.stderr, result.stderr
         print(f"{case} passed")
