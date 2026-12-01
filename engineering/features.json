@@ -60,7 +60,7 @@
         "primary",
         "macOS"
       ],
-      "status": "partial",
+      "status": "fixture-verified",
       "tests": [
         "Tests/WorkspaceShortcutTests.swift",
         "Tests/Fixtures/terminal_input.py",
@@ -77,7 +77,7 @@
         "primary",
         "macOS"
       ],
-      "status": "partial",
+      "status": "fixture-verified",
       "tests": [
         "NativeEngine/tests/macos-session.py",
         "Tests/Fixtures/protocol.py",
@@ -148,7 +148,7 @@
         "primary",
         "macOS"
       ],
-      "status": "partial",
+      "status": "fixture-verified",
       "tests": [
         "NativeEngine/tests/macos-session.py",
         "Tests/Fixtures/client_focus.py",
