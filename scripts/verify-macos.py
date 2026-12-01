@@ -213,6 +213,8 @@ def verify(args):
                         "TEST_RUNNER_RUWAC_WINDOW_FIXTURE_ACCEPTED": str(rdp / "accepted-marker-0.json"),
                         "TEST_RUNNER_RUWAC_KEY_AUTHORIZATION_FIXTURE": str(keys),
                         "TEST_RUNNER_RUWAC_SSH_JUMP_FIXTURE": "1", "TEST_RUNNER_RUWAC_REMMINA_CREDENTIAL_FIXTURE": "1"}
+            if developer_dir := env.get("DEVELOPER_DIR"):
+                test_env["TEST_RUNNER_RUWAC_FIXTURE_DEVELOPER_DIR"] = developer_dir
             if args.older_engine:
                 test_env["TEST_RUNNER_RUWAC_OLDER_ENGINE"] = str(args.older_engine)
             if args.previous_engine:
@@ -289,6 +291,7 @@ def verify(args):
         raise RuntimeError("Packaged application and engine version disagree.")
 
     python("protocol-receiver", "Tests/Fixtures/protocol.py", engine)
+    python("image-staging", "Tests/Fixtures/image_stage.py", engine)
     with tempfile.TemporaryDirectory(prefix="rwfocus-", dir="/private/tmp") as focus_fixture:
         python("terminal-focus", "Tests/Fixtures/client_focus.py", "--binary", engine, "--evidence", focus_fixture)
     python("terminal-pty", "NativeEngine/tests/macos-session.py", engine)
