@@ -1,0 +1,40 @@
+name: RDP viewport Swift probe
+
+on:
+  push:
+    branches: [readiness/rdp-viewport-linux-probe]
+
+permissions:
+  contents: read
+
+jobs:
+  viewport:
+    name: Parse Swift changes and exercise viewport timing
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - run: |
+          test "$(git rev-parse HEAD^)" = 9b7efed064f7023075bf5274f9949fff40a4e705
+          changed=$(printf '%s\n' .github/workflows/rdp-viewport-probe.yml scripts/public-files.py)
+          test "$(git diff --name-only HEAD^ HEAD)" = "$changed"
+          git show -s --format=%H%n%T HEAD^
+          swift --version
+          sha256sum App/{RDPCanvas,RDPViewportSize,RemoteDesktopWorkspace}.swift Tests/RDPViewportTests.swift
+          swiftc -swift-version 6 -parse App/{RDPCanvas,RDPViewportSize,RemoteDesktopWorkspace}.swift Tests/RDPViewportTests.swift
+          package="$RUNNER_TEMP/viewport"
+          mkdir -p "$package/Sources/RUWAC" "$package/Tests/RUWACTests"
+          cp App/RDPViewportSize.swift "$package/Sources/RUWAC/"
+          cp Tests/RDPViewportTests.swift "$package/Tests/RUWACTests/"
+          cat >"$package/Package.swift" <<'SWIFT'
+          // swift-tools-version: 6.0
+          import PackageDescription
+          let package = Package(name: "Viewport", targets: [
+              .target(name: "RUWAC"),
+              .testTarget(name: "RUWACTests", dependencies: ["RUWAC"])
+          ])
+          SWIFT
+          swift test --package-path "$package"
