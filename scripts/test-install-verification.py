@@ -115,6 +115,46 @@ class InstallVerificationTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "bytes differ"):
             install.check_installed_cli(app, checksum, "0.4.95m2", "x86_64", run)
 
+    def test_requires_hardened_runtime_for_each_candidate_executable_slice(self):
+        app = self.root / install.BUNDLE
+        targets = (app, *(app / helper for helper in install.HELPERS))
+        architectures = ("arm64", "x86_64")
+        inspected = []
+        verified = []
+
+        def check(production, missing=()):
+            inspected.clear()
+            verified.clear()
+
+            def run(tool, operation, *args):
+                self.assertEqual(tool, "/usr/bin/codesign")
+                if operation == "--verify":
+                    strict, selector, architecture, path = args
+                    self.assertEqual((strict, selector), ("--strict", "--arch"))
+                    verified.append((path, architecture))
+                    return ""
+                self.assertEqual((operation, *args[:-2]), ("-dv", "--verbose=4", "--arch"))
+                architecture, path = args[-2:]
+                inspected.append((path, architecture))
+                flags = "library-validation,runtime" if (path, architecture) not in missing else "library-validation"
+                return (f"CodeDirectory v=20500 size=650 flags=0x10000({flags}) hashes=12+7 location=embedded\n"
+                        "Authority=Developer ID Application: Generated fixture\nTeamIdentifier=FIXTURE123\n")
+
+            return install.check_signature_team(app, production, run)
+
+        all_slices = [(path, architecture) for path in targets for architecture in architectures]
+        self.assertEqual(check(True), "FIXTURE123")
+        self.assertEqual(verified, all_slices)
+        self.assertEqual(inspected, all_slices)
+        for missing in all_slices:
+            with self.subTest(path=missing[0].name, architecture=missing[1]), self.assertRaisesRegex(
+                ValueError, f"Expected hardened runtime for {missing[0].name} \\({missing[1]}\\)"
+            ):
+                check(True, [missing])
+        self.assertEqual(check(False, all_slices), "FIXTURE123")
+        self.assertEqual(verified, [(app, architecture) for architecture in architectures])
+        self.assertEqual(inspected, verified)
+
     def test_homebrew_writes_a_final_log_result_only_after_success(self):
         previous = self.root / "previous.zip"
         candidate = self.root / "candidate.zip"
@@ -190,6 +230,7 @@ class InstallVerificationTests(unittest.TestCase):
             for stage, build in (("fresh_install", 36), ("upgrade", 36), ("previous_install", 1), ("rollback", 1)):
                 current[stage] = {"result": "passed", "build": build, "team": "FIXTURE123"}
                 if build == 36:
+                    current[stage]["hardened_runtime"] = True
                     current[stage]["native_cli"] = native
             receipts.append(current)
             write_rehearsal(path, current)
@@ -212,6 +253,7 @@ class InstallVerificationTests(unittest.TestCase):
             (("candidate_archive", "bundle_files", install.MAIN), "5" * 64, "archive manifest"),
             (("upgrade", "native_cli", "sha256"), "5" * 64, "CLI evidence"),
             (("rollback", "result"), "failed", "rollback"),
+            (("upgrade", "hardened_runtime"), False, "hardened runtime"),
             (("fresh_install", "team"), "DIFFERENT1", "Developer ID team"),
             (("verifier_sha256",), "5" * 64, "different install verifier"),
         )

@@ -173,6 +173,25 @@ def check_installed_cli(app, expected_sha, port, architecture, run):
     return {"architecture": architecture, "version": observed_version, "sha256": expected_sha}
 
 
+def check_signature_team(app, production, run):
+    teams = set()
+    for path in (app, *(app / name for name in HELPERS if production)):
+        for arch in ("arm64", "x86_64"):
+            run("/usr/bin/codesign", "--verify", "--strict", "--arch", arch, path)
+            signature = run("/usr/bin/codesign", "-dv", "--verbose=4", "--arch", arch, path)
+            require(re.search(r"^Authority=Developer ID Application:", signature, re.MULTILINE),
+                    f"Expected Developer ID signing for {path.name} ({arch}).")
+            team = re.search(r"^TeamIdentifier=([A-Z0-9]{10})$", signature, re.MULTILINE)
+            require(team, f"Missing Developer ID team for {path.name} ({arch}).")
+            if production:
+                flags = re.search(r"^CodeDirectory .*flags=0x[0-9a-fA-F]+\(([^()\n]*)\)", signature, re.MULTILINE)
+                require(flags and "runtime" in flags.group(1).split(","),
+                        f"Expected hardened runtime for {path.name} ({arch}).")
+            teams.add(team.group(1))
+    require(len(teams) == 1, "Installed app and helpers use different Developer ID teams.")
+    return teams.pop()
+
+
 def qualify(brew, output, previous_zip, candidate_zip, version, previous, candidate, receipt, log):
     require(brew.is_file() and os.access(brew, os.X_OK), "Supply an existing Homebrew executable.")
     env = os.environ.copy()
@@ -210,28 +229,19 @@ def qualify(brew, output, previous_zip, candidate_zip, version, previous, candid
         executables = [MAIN, *HELPERS] if production else [MAIN]
         check_installed_files(app, expected["bundle_files"])
         run("/usr/bin/codesign", "--verify", "--deep", "--strict", app)
-        teams = set()
         for name in executables:
             path = app / name
             require(os.access(path, os.X_OK), f"Missing executable permissions: {name}.")
             slices = run("/usr/bin/lipo", "-archs", path).split()
             require(sorted(slices) == ["arm64", "x86_64"], f"Expected a universal binary: {name}.")
-        for path in (app, *(app / name for name in HELPERS if production)):
-            for arch in ("arm64", "x86_64"):
-                run("/usr/bin/codesign", "--verify", "--strict", "--arch", arch, path)
-                signature = run("/usr/bin/codesign", "-dv", "--verbose=4", "--arch", arch, path)
-                require(re.search(r"^Authority=Developer ID Application:", signature, re.MULTILINE),
-                        f"Expected Developer ID signing for {path.name} ({arch}).")
-                team = re.search(r"^TeamIdentifier=([A-Z0-9]{10})$", signature, re.MULTILINE)
-                require(team, f"Missing Developer ID team for {path.name} ({arch}).")
-                teams.add(team.group(1))
-        require(len(teams) == 1, "Installed app and helpers use different Developer ID teams.")
+        team = check_signature_team(app, production, run)
         run("/usr/bin/xattr", "-p", "com.apple.quarantine", app)
         if production:
             run("/usr/bin/xcrun", "stapler", "validate", app)
         run("/usr/sbin/spctl", "--assess", "--type", "execute", app)
-        status = {"result": "passed", "team": teams.pop(), "build": expected["build"]}
+        status = {"result": "passed", "team": team, "build": expected["build"]}
         if production:
+            status["hardened_runtime"] = True
             status["native_cli"] = check_installed_cli(app, expected["bundle_files"][ENGINE],
                                                        version, architecture, run)
         return status
@@ -330,6 +340,8 @@ def compare_install_receipts(arm64, intel, commit, archive_sha):
             teams.add(outcome["team"])
         require({PLIST, MAIN, *HELPERS} <= candidate["bundle_files"].keys() and
                 {PLIST, MAIN} <= previous["bundle_files"].keys(), f"{architecture} bundle manifests are incomplete.")
+        require(all(record[stage].get("hardened_runtime") is True for stage in ("fresh_install", "upgrade")),
+                f"{architecture} installed hardened runtime evidence is missing.")
         expected_cli = {"architecture": architecture, "version": f"RUWAC {port.split('m')[0]}",
                         "sha256": candidate["bundle_files"][ENGINE]}
         require(all(record[stage]["native_cli"] == expected_cli for stage in ("fresh_install", "upgrade")),
