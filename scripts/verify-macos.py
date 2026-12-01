@@ -205,6 +205,14 @@ def print_xctest_crashes(results, output, started):
         print("Native crash stack: " + json.dumps(record), flush=True)
 
 
+def xcode_command(output, helpers, swift_packages):
+    return ["xcodebuild", "-project", "RUWACMac.xcodeproj", "-scheme", "RUWACMac",
+            "-clonedSourcePackagesDirPath", str(swift_packages or output / "swift-packages"),
+            "-disablePackageRepositoryCache",
+            "-onlyUsePackageVersionsFromResolvedFile", "-disableAutomaticPackageResolution",
+            f"RUWAC_NATIVE_HELPERS_DIR={helpers}"]
+
+
 def verify(args, checkpoint):
     os.umask(0o077)
     compatibility = {name: path for name, path in (("older-engine", args.older_engine),
@@ -329,10 +337,7 @@ def verify(args, checkpoint):
     swiftpm = source / "RUWACMac.xcodeproj/project.xcworkspace/xcshareddata/swiftpm"
     swiftpm.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(source / "Package.resolved", swiftpm / "Package.resolved")
-    xcode = ["xcodebuild", "-project", "RUWACMac.xcodeproj", "-scheme", "RUWACMac",
-             "-clonedSourcePackagesDirPath", str(args.swift_packages or output / "swift-packages"),
-             "-onlyUsePackageVersionsFromResolvedFile", "-disableAutomaticPackageResolution",
-             f"RUWAC_NATIVE_HELPERS_DIR={helpers}"]
+    xcode = xcode_command(output, helpers, args.swift_packages)
 
     with tempfile.TemporaryDirectory(prefix="rwci-", dir="/private/tmp") as local:
         config = Path(local)
