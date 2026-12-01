@@ -1,0 +1,57 @@
+name: Dynamic RDP first-frame diagnostic
+
+on:
+  push:
+    branches: [readiness/rdp-viewport-native-probe]
+
+permissions:
+  contents: read
+
+jobs:
+  viewport:
+    name: Run the single Dynamic RDP first-frame AppKit case on Intel
+    runs-on: macos-15-intel
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Require exact candidate and diagnostic inputs
+        run: |
+          baseline=60316f3b53e267b6c54930619e7f8bd077f1e034
+          focused=23cc0277ef0791ed7dce97d068f7f084494510d7
+          test "$(uname -m)" = x86_64
+          git merge-base --is-ancestor "$baseline" HEAD
+          expected=$(printf '%s\n' .github/workflows/rdp-viewport-native-probe.yml scripts/public-files.py scripts/verify-macos.py)
+          test "$(git diff --name-only "$baseline" HEAD)" = "$expected"
+          git merge-base --is-ancestor "$focused" "$baseline"
+          test "$(git rev-parse HEAD:Tests/WorkspaceInventoryTests.swift)" = "$(git rev-parse "$baseline:Tests/WorkspaceInventoryTests.swift")"
+          git show -s --format=%H%n%T HEAD
+          sw_vers
+      - name: Prepare the known Xcode and native tools
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: 1
+        run: |
+          developer_dir=/Applications/Xcode_26.3.app/Contents/Developer
+          test -x "$developer_dir/usr/bin/xcodebuild"
+          export DEVELOPER_DIR="$developer_dir"
+          xcodebuild -version
+          xcodebuild -downloadComponent MetalToolchain
+          brew install xcodegen rsync
+          printf '%s/bin\n' "$(brew --prefix rsync)" >> "$GITHUB_PATH"
+          printf 'DEVELOPER_DIR=%s\n' "$DEVELOPER_DIR" >> "$GITHUB_ENV"
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+      - name: Run generated loopback AppKit diagnostic
+        id: viewport
+        run: |
+          swiftc -swift-version 6 -parse App/{RDPCanvas,RDPViewportSize,RemoteDesktopWorkspace}.swift Tests/WorkspaceInventoryTests.swift
+          python3 -B scripts/verify-macos.py "$RUNNER_TEMP/viewport-probe" --expect-arch x86_64 --show-failures
+      - name: Upload the targeted diagnostic receipt
+        if: ${{ !cancelled() && (steps.viewport.outcome == 'success' || steps.viewport.outcome == 'failure') }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: rdp-viewport-native-probe
+          path: ${{ runner.temp }}/viewport-probe/receipt.json
+          if-no-files-found: warn

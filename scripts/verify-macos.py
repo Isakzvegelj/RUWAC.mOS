@@ -195,7 +195,7 @@ def verify(args, checkpoint):
                       executed_architecture=arch, macos=platform.mac_ver()[0],
                       requested_architecture=args.expect_arch, active_check="setup", checks=completed,
                       created_utc=datetime.now(timezone.utc).isoformat())
-    required_tests = required_app_tests(args)
+    required_tests = ["WorkspaceInventoryTests/startsDynamicRemoteDesktopAtItsAllocatedViewport"]
     checkpoint["required_app_tests"] = required_tests
     write_receipt(output, checkpoint)
     snapshot = output / "source.tar"
@@ -260,28 +260,6 @@ def verify(args, checkpoint):
                                                    "--manifest-path", "NativeEngine/Cargo.toml"])
     if re.search(r"\b(?:ironrdp\S*|gtk4?\S*|swiftterm|vte4)\s+v[0-9]", dependency_log.read_text(), re.I):
         raise RuntimeError("Native desktop dependency entered the headless engine graph.")
-
-    for group, manifest in (("engine", "NativeEngine/Cargo.toml"), ("files", "NativeFiles/Cargo.toml"),
-                            ("rdp", "NativeRDP/Cargo.toml")):
-        command = ["cargo", "test", "--locked", "--manifest-path", manifest]
-        if group == "engine":
-            command.append("--workspace")
-        if args.lint:
-            lint = ["cargo", "clippy", "--locked", "--all-targets", "--manifest-path", manifest]
-            if group == "engine":
-                lint.append("--workspace")
-            run(group + "-lint", lint, timeout=1800)
-        run(group + "-tests", command, timeout=1800)
-    recovery_log = run("files-test-executable", ["cargo", "test", "--locked", "--no-run", "--message-format=json",
-                                                 "--manifest-path", "NativeFiles/Cargo.toml"])
-    executables = []
-    for row in recovery_log.read_text().splitlines():
-        if row.startswith("{"):
-            data = json.loads(row)
-            if data.get("reason") == "compiler-artifact" and data.get("profile", {}).get("test") and data.get("executable"):
-                executables.append(data["executable"])
-    if len(executables) != 1:
-        raise RuntimeError("Expected exactly one Files recovery test executable.")
 
     helpers = output / "helpers"
     mode = "--universal" if args.universal else "--native"
@@ -364,6 +342,7 @@ def verify(args, checkpoint):
                     "test", "-destination", f"platform=macOS,arch={arch}", "-derivedDataPath", str(output / "debug"),
                     "-resultBundlePath", str(results), f"ARCHS={arch}", "ONLY_ACTIVE_ARCH=YES",
                     "PRODUCT_BUNDLE_IDENTIFIER=com.pzb.ruwac.mac.verify",
+                    "-only-testing:RUWACMacTests/WorkspaceInventoryTests/startsDynamicRemoteDesktopAtItsAllocatedViewport",
                 ], environment=test_env, timeout=1800)
             except (RuntimeError, subprocess.TimeoutExpired):
                 if results.is_dir():
@@ -399,104 +378,12 @@ def verify(args, checkpoint):
         tested_binaries.append(debug_library)
     debug_hashes = {str(binary.relative_to(tested_app)): hash_file(binary) for binary in tested_binaries}
 
-    arches = ["arm64", "x86_64"] if args.universal else [arch]
-    run("archive-build", xcode + ["build", "-configuration", "Release",
-        "-destination", "generic/platform=macOS", "-derivedDataPath", str(output / "release"),
-        "ARCHS=" + " ".join(arches), "ONLY_ACTIVE_ARCH=NO",
-        "PRODUCT_BUNDLE_IDENTIFIER=com.pzb.ruwac.mac.verify"], timeout=1800)
-    app = output / "release/Build/Products/Release/RUWAC.app"
-    binary_dir = app / "Contents/Helpers"
-    engine = binary_dir / "ruwac"
-    binaries = [app / name for name in native_paths]
-    if set(binary_dir.iterdir()) != set(binaries[1:]):
-        raise RuntimeError("Expected one app executable and its three native helpers.")
-    for binary in binaries:
-        if set(read("/usr/bin/lipo", "-archs", str(binary)).split()) != set(arches):
-            raise RuntimeError(f"Wrong slices in {binary.name}.")
-    with (app / "Contents/Info.plist").open("rb") as stream:
-        metadata = plistlib.load(stream)
-    version = read(str(engine), "--port-version")
-    upstream = json.loads((source / "engineering/upstream.json").read_text())
-    if not re.fullmatch(re.escape(upstream["product_version"]) + r"m[1-9][0-9]*", version):
-        raise RuntimeError("Packaged engine and upstream version disagree.")
-    if (metadata["CFBundleShortVersionString"] != upstream["product_version"]
-            or not metadata["CFBundleDisplayName"].endswith(version)):
-        raise RuntimeError("Packaged application and engine version disagree.")
-
-    python("protocol-receiver", "Tests/Fixtures/protocol.py", engine)
-    python("image-staging", "Tests/Fixtures/image_stage.py", engine)
-    with tempfile.TemporaryDirectory(prefix="rwfocus-", dir="/private/tmp") as focus_fixture:
-        python("terminal-focus", "Tests/Fixtures/client_focus.py", "--binary", engine, "--evidence", focus_fixture)
-    python("terminal-pty", "NativeEngine/tests/macos-session.py", engine)
-    python("terminal-input-lifecycle", "Tests/Fixtures/terminal_input.py", engine)
-    python("terminal-nested-mouse", "Tests/Fixtures/nested_mouse.py", engine)
-    python("terminal-atomic-paste", "Tests/Fixtures/atomic_paste.py", engine)
-    python("engine-checkpoint-consistency", "Tests/Fixtures/checkpoint_consistency.py", engine)
-    python("terminal-multiplexer-commands", "Tests/Fixtures/multiplexer_commands.py", engine)
-    if args.previous_engine:
-        python("terminal-multiplexer-commands-previous", "Tests/Fixtures/multiplexer_commands.py",
-               engine, "--daemon-binary", args.previous_engine)
-    python("terminal-styled-history", "Tests/Fixtures/styled_history.py", engine)
-    if args.previous_engine:
-        python("terminal-styled-history-previous", "Tests/Fixtures/styled_history.py",
-               engine, "--history-engine", args.previous_engine)
-    python("files-loopback", "NativeFiles/tests/loopback.py", binary_dir / "ruwac-macos-files", executables[0])
-    python("rdp-loopback", "NativeRDP/tests/loopback.py", binary_dir / "ruwac-macos-rdp", rdp_peer)
-    resources = app / "Contents/Resources/Resources"
-    python("fedora-copr-fixture", "Tests/Fixtures/copr_update.py", resources / "RemoteRUWACSetup.sh")
-    python("providers-generated", "Tests/provider-launch-fixture.py",
-           resources / "PersistentAgent.py", resources / "ProviderBootstrap.py")
-    python("provider-pty-shutdown-output", "Tests/Fixtures/test-provider-pty.py")
-    python("provider-pty", "Tests/Fixtures/provider_pty.py", engine, resources / "PersistentAgent.py")
-    if args.previous_engine:
-        python("packaged-gui-coexistence", "NativeEngine/tests/macos-gui-cli.py", app, args.previous_engine)
-    run("development-archive", ["bash", "Distribution/package-app.sh", str(app), str(output / "archives")])
-    zip_file = next((output / "archives").glob("*.zip"))
-    unpacked = output / "archive-check"
-    unpacked.mkdir()
-    run("unpack-development-archive", ["/usr/bin/ditto", "-x", "-k", str(zip_file), str(unpacked)])
-    run("verify-development-archive", ["/usr/bin/codesign", "--verify", "--deep", "--strict", str(unpacked / "RUWAC.app")])
-    checkpoint["active_check"] = "bundle-provenance"
+    if app_tests["passedTests"] != 1 or app_tests["skippedTests"] != 0:
+        raise RuntimeError("The diagnostic must execute exactly one native test.")
+    checkpoint.update(status="diagnostic-passed", diagnostic_case="WorkspaceInventoryTests/startsDynamicRemoteDesktopAtItsAllocatedViewport",
+                      debug_test_executables_sha256=debug_hashes)
     write_receipt(output, checkpoint)
-    for binary in binaries:
-        if hash_file(unpacked / "RUWAC.app" / binary.relative_to(app)) != hash_file(binary):
-            raise RuntimeError("Archive changed an executable.")
-
-    resources_sha256 = verify_app_resources(source, tested_app, app, unpacked / "RUWAC.app")
-    if any(hash_file(path) != compatibility_hashes[name] for name, path in compatibility.items()):
-        raise RuntimeError("A compatibility executable changed during verification.")
-    receipt = {
-        "driver_sha256": checkpoint["driver_sha256"], "resources_sha256": resources_sha256,
-        "compatibility_executables_sha256": compatibility_hashes,
-        "schema": 1, "status": "passed", "source_commit": commit, "source_tree": tree, "source_archive_sha256": hash_file(snapshot),
-        "upstream_commit": upstream["commit"], "upstream_product_version": upstream["product_version"],
-        "contract_revision": upstream["contract_revision"], "mac_port_version": version,
-        "apple_marketing_version": metadata["CFBundleShortVersionString"], "apple_build": metadata["CFBundleVersion"],
-        "built_architectures": arches, "executed_architecture": arch, "macos": platform.mac_ver()[0],
-        "xcode": read("xcodebuild", "-version"), "rust": read("rustc", "--version"),
-        "fixture_profile": "generated local SSH, PTY and RDP; simulated provider installers",
-        "older_engine_tests_enabled": bool(args.older_engine), "previous_port_tests_enabled": bool(args.previous_engine),
-        "checks": completed, "app_tests": app_tests, "required_app_test_results": required_results,
-        "debug_test_executables_sha256": debug_hashes,
-        "logs_sha256": {log.name: hash_file(log) for log in logs},
-        "archive": {"name": zip_file.name, "sha256": hash_file(zip_file), "kind": "development"},
-        "executables_sha256": {str(binary.relative_to(app)): hash_file(binary) for binary in binaries},
-        "created_utc": datetime.now(timezone.utc).isoformat(),
-    }
-    if args.fedora_secret_service:
-        helper = Path("Contents/Resources/Resources/RemminaCredential.py")
-        tested_helper = hash_file(tested_app / helper)
-        if hash_file(app / helper) != tested_helper or hash_file(unpacked / "RUWAC.app" / helper) != tested_helper:
-            raise RuntimeError("The Fedora migration helper differs between the verified builds and archive.")
-        receipt["fedora_secret_service"] = {"transport": "host-key-pinned OpenSSH to a disposable Fedora guest",
-                                           "helper_sha256": tested_helper,
-                                           "test": "retrievesTheReviewedCredentialFromFedoraSecretService"}
-    if args.fedora_gnome_rdp:
-        receipt["fedora_gnome_rdp"] = {"server": "GNOME Remote Desktop in a disposable Fedora guest",
-                                      "tested_worker_sha256": hash_file(tested_app / "Contents/Helpers/ruwac-macos-rdp"),
-                                      "test": "movesLiveFedoraGNOMEDesktopAndReceivesAnotherFrame"}
-    write_receipt(output, receipt)
-    print("Verified committed source and development archive; wrote receipt.json", flush=True)
+    print("The isolated Dynamic RDP viewport case passed.", flush=True)
 
 
 @contextmanager
