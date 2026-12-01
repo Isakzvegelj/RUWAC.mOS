@@ -355,7 +355,8 @@
         "Distribution/verify-install.py",
         "scripts/test-install-verification.py",
         ".github/workflows/verification.yml"
-      ]
+      ],
+      "acceptance": "The signed Homebrew rehearsal reads both slices and runs the exact installed CLI on the native architecture after fresh install and upgrade. The receipt records the macOS build and installed CLI digest. The paired verifier checks both receipts and logs against a single approved source and signed archive. Live signed installation remains pending."
     },
     {
       "id": "MAC-REAL-HOST",
