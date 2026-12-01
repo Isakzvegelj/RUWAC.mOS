@@ -54,6 +54,7 @@ struct RemoteDesktopWorkspace: View {
     }
 
     var body: some View {
+        let connectionRequest = pendingConnection
         VStack(spacing: 0) {
             controls
             Divider()
@@ -75,7 +76,12 @@ struct RemoteDesktopWorkspace: View {
                 _ = loadInitialCredentials()
             }
         }
-        .task(id: pendingConnection?.id) { await connectWhenSized() }
+        // Use the request that supplied the task ID. A cancelled nil-ID task
+        // can still run after onAppear has installed the first request.
+        .task(id: connectionRequest?.id) {
+            guard let connectionRequest else { return }
+            await connectWhenSized(connectionRequest)
+        }
         .onChange(of: settings) { _, current in
             if let pendingConnection, pendingConnection.settings != current {
                 self.pendingConnection = nil
@@ -315,8 +321,7 @@ struct RemoteDesktopWorkspace: View {
         }
     }
 
-    @MainActor private func connectWhenSized() async {
-        guard let request = pendingConnection else { return }
+    @MainActor private func connectWhenSized(_ request: PendingConnection) async {
         let deadline = ContinuousClock.now + .seconds(15)
         while !Task.isCancelled, pendingConnection?.id == request.id, settings == request.settings, !worker.isRunning {
             let now = ContinuousClock.now
@@ -335,7 +340,7 @@ struct RemoteDesktopWorkspace: View {
             do { try await Task.sleep(for: .milliseconds(25)) }
             catch { return }
         }
-        if pendingConnection?.id == request.id { pendingConnection = nil }
+        if !Task.isCancelled, pendingConnection?.id == request.id { pendingConnection = nil }
     }
 
     private func startConnection(viewport: RDPViewportSize? = nil) {
