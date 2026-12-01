@@ -211,9 +211,11 @@
       ],
       "status": "fixture-verified",
       "tests": [
+        "Tests/PrimaryRelayTests.swift",
         "NativeRDP/tests/loopback.py",
         "Tests/WorkspaceInventoryTests.swift"
-      ]
+      ],
+      "acceptance": "The generated native input fixture reports the exact wait phase if RDP input, authenticated framebuffer, focus or the selection relay times out."
     },
     {
       "id": "MAC-WINDOWS",
