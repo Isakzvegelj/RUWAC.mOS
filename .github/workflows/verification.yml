@@ -13,6 +13,10 @@ on:
         options:
           - macos-26-intel
           - macos-15-intel
+      intel_only:
+        description: Run just the Intel native verification for a runner comparison
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -58,20 +62,21 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - architecture: arm64
-            runner: macos-26
-            timeout: 50
-          - architecture: x86_64
-            runner: macos-26-intel
-            # Cold Intel builds reached Xcode tests at minute 36 in CI.
-            timeout: 90
-    runs-on: ${{ matrix.architecture == 'x86_64' && inputs.intel_runner == 'macos-15-intel' && 'macos-15-intel' || matrix.runner }}
-    timeout-minutes: ${{ matrix.timeout }}
+        architecture: ${{ fromJSON(inputs.intel_only && '["x86_64"]' || '["arm64","x86_64"]') }}
+    runs-on: ${{ matrix.architecture == 'arm64' && 'macos-26' || inputs.intel_runner == 'macos-15-intel' && 'macos-15-intel' || 'macos-26-intel' }}
+    # Cold Intel builds reached Xcode tests at minute 36 in CI.
+    timeout-minutes: ${{ matrix.architecture == 'x86_64' && 90 || 50 }}
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
         with:
           persist-credentials: false
+      - name: Select Xcode 26.3 on macOS 15 Intel
+        if: matrix.architecture == 'x86_64' && inputs.intel_runner == 'macos-15-intel'
+        run: |
+          developer_dir=/Applications/Xcode_26.3.app/Contents/Developer
+          test -x "$developer_dir/usr/bin/xcodebuild"
+          DEVELOPER_DIR="$developer_dir" xcodebuild -version
+          printf 'DEVELOPER_DIR=%s\n' "$developer_dir" >> "$GITHUB_ENV"
       - name: Install native build tools
         env:
           HOMEBREW_NO_AUTO_UPDATE: 1
