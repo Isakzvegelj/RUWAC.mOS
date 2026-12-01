@@ -5,8 +5,15 @@ set -euo pipefail
 [[ ${RUWAC_DISPOSABLE_FEDORA:-} == 1 && -f /.dockerenv && $(id -u) == 0 ]]
 [[ $# == 4 || $# == 5 ]]
 [[ $2 =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
-fedora_release=${5:-44}
-[[ $fedora_release == 44 || $fedora_release == 45 ]]
+fedora_chroot=${5:-44}
+case $fedora_chroot in
+    43|44|45) fedora_release=$fedora_chroot ;;
+    rawhide)
+        fedora_release=46
+        grep -qx 'RELEASE_TYPE=development' /etc/os-release
+        ;;
+    *) exit 2 ;;
+esac
 [[ ( $4 == upgrade && ( $3 == cli || $3 == desktop ) ) || ( $4 == install && $3 == cli ) ]]
 grep -qx 'ID=fedora' /etc/os-release
 grep -Fxq "VERSION_ID=$fedora_release" /etc/os-release
@@ -51,14 +58,11 @@ fixture_cli() {
     runuser -u fixture -- env XDG_RUNTIME_DIR="$scratch" RUWAC_STATE_FILE="$scratch/state.json" \
         /usr/bin/ruwac --socket "$socket" "$@"
 }
-installed_version() {
-    rpm -q --qf '%{VERSION}\n' "$1"
-}
-
 require_installed_scope() {
-    local version=$1 package
+    local version=$1 package rpm_version rpm_release rpm_arch
     for package in "${packages[@]}"; do
-        [[ $(installed_version "$package") == "$version" ]] || return 1
+        read -r rpm_version rpm_release rpm_arch < <(rpm -q --qf '%{VERSION} %{RELEASE} %{ARCH}\n' "$package") || return 1
+        [[ $rpm_version == "$version" && $rpm_release == *".fc$fedora_release" && $rpm_arch == x86_64 ]] || return 1
     done
     if [[ $scope == cli ]]; then
         ! rpm -q ruwac-desktop >/dev/null 2>&1
@@ -151,12 +155,13 @@ for package in "${packages[@]}"; do
 done
 stage=receipt
 dnf_version=$(dnf --version)
-python3 - "$fedora_release" "$legacy" "$expected" "${dnf_version%%$'\n'*}" "$scope" "$operation" "$preserved_terminals" "${packages[@]}" <<'PY'
+python3 - "$fedora_chroot" "$fedora_release" "$legacy" "$expected" "${dnf_version%%$'\n'*}" "$scope" "$operation" "$preserved_terminals" "${packages[@]}" <<'PY'
 import json
 import sys
-fedora_release, legacy, after, dnf, scope, operation, terminal_count, *packages = sys.argv[1:]
+fedora_chroot, fedora_release, legacy, after, dnf, scope, operation, terminal_count, *packages = sys.argv[1:]
 result = {
-    "status": "passed", "distribution": f"fedora-{fedora_release}-x86_64", "operation": operation,
+    "status": "passed", "distribution": f"fedora-{fedora_chroot}-x86_64", "operation": operation,
+    "fedora_version_id": fedora_release,
     "dnf": dnf, "before": legacy if operation == "upgrade" else None, "after": after,
     "scope": scope, "packages": packages,
     "protected_package_state_and_elevated_query": True,
