@@ -79,9 +79,10 @@
       "status": "partial",
       "tests": [
         "NativeEngine/tests/macos-session.py",
-        "Tests/Fixtures/terminal_input.py"
+        "Tests/Fixtures/terminal_input.py",
+        "Tests/Fixtures/checkpoint_consistency.py"
       ],
-      "acceptance": "An abrupt SIGKILL of the TUI preserves the generated receiver PID, pane and byte stream through reattachment. The portable fixture also runs against the packaged helper during native verification."
+      "acceptance": "An abrupt SIGKILL of the TUI preserves the generated receiver PID, pane and byte stream through reattachment. The RW-001 checkpoint fixture verifies per-pane isolation, alternate and primary history, resize, process identity while live, inert restoration and removal of a closed pane. Both fixtures run against the packaged helper during native verification."
     },
     {
       "id": "C07",

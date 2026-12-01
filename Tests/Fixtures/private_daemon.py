@@ -8,7 +8,7 @@ from protocol import Client, eventually
 
 
 @contextmanager
-def daemon(binary, directory, *, environment=None):
+def daemon(binary, directory, *, environment=None, state_file=None):
     directory.mkdir(mode=0o700)
     endpoint = directory / "control.sock"
     env = {
@@ -17,7 +17,7 @@ def daemon(binary, directory, *, environment=None):
         "XDG_DATA_HOME": str(directory / "data"),
         "XDG_CACHE_HOME": str(directory / "cache"),
         "XDG_RUNTIME_DIR": str(directory),
-        "RUWAC_STATE_FILE": str(directory / "history.json"),
+        "RUWAC_STATE_FILE": str(state_file or directory / "history.json"),
         "TERM": "xterm-256color",
     }
     for key in ("XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME"):
