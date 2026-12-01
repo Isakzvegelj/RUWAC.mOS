@@ -20,31 +20,40 @@ jobs:
             first_file: receipt.json
           - method: retry
             first_file: deliberately-absent.json
+          - method: private
+            first_file: receipt.json
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
         with:
           persist-credentials: false
       - name: Generate the synthetic receipt
+        env:
+          TRANSFER_METHOD: ${{ matrix.method }}
         run: |
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           python3 -B - <<'PY'
           import json
           import os
           from pathlib import Path
+          content = "synthetic receipt transport comparison " * 480
+          if os.environ["TRANSFER_METHOD"] == "private":
+              content = "/Users/" + "generated/private-path"
           raw = json.dumps({
               "schema": 1,
               "source_commit": os.environ["GITHUB_SHA"],
               "executed_architecture": "x86_64",
               "status": "passed",
-              "fixture": "synthetic receipt transport comparison " * 480,
+              "fixture": content,
           }, indent=2) + "\n"
           (Path(os.environ["RUNNER_TEMP"]) / "receipt.json").write_text(raw)
           PY
       - name: Record the sanitized verification receipt in the job log
+        id: log_verification
         run: python3 -B scripts/log-native-receipt.py "$RUNNER_TEMP/receipt.json" "$GITHUB_SHA" x86_64
       - name: Upload the verification receipt
         id: upload_verification
         continue-on-error: true
+        if: ${{ !cancelled() && steps.log_verification.outcome == 'success' }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: receipt-probe-${{ matrix.method }}
