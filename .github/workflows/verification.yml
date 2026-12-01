@@ -5,6 +5,30 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      arm_runner:
+        description: GitHub-hosted Apple silicon macOS image
+        type: choice
+        default: macos-26
+        options:
+          - macos-26
+          - macos-15
+          - xcode-27
+      intel_runner:
+        description: GitHub-hosted Intel macOS image
+        type: choice
+        default: macos-26-intel
+        options:
+          - macos-26-intel
+          - macos-15-intel
+      arm_only:
+        description: Run just the Apple silicon native verification for a runner comparison
+        type: boolean
+        default: false
+      intel_only:
+        description: Run just the Intel native verification for a runner comparison
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -38,6 +62,7 @@ jobs:
           EVENT_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
           git diff --check HEAD^ HEAD
+          python3 -B scripts/test-package-verification.py
           python3 -B scripts/public-files.py --tracked
           python3 -B scripts/privacy-check.py --outgoing "$EVENT_BASE"
           RUWAC_GITLEAKS="$RUNNER_TEMP/validators/gitleaks" python3 -B scripts/test-privacy-check.py
@@ -50,24 +75,30 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - architecture: arm64
-            runner: macos-26
-            timeout: 50
-          - architecture: x86_64
-            runner: macos-26-intel
-            # Cold Intel builds reached Xcode tests at minute 36 in CI.
-            timeout: 90
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: ${{ matrix.timeout }}
+        architecture: ${{ fromJSON(inputs.arm_only && !inputs.intel_only && '["arm64"]' ||
+          inputs.intel_only && !inputs.arm_only && '["x86_64"]' || '["arm64","x86_64"]') }}
+    runs-on: ${{ matrix.architecture == 'arm64' &&
+      (inputs.arm_runner == 'xcode-27' && 'xcode-27' || inputs.arm_runner == 'macos-15' && 'macos-15' || 'macos-26') ||
+      (inputs.intel_runner == 'macos-15-intel' && 'macos-15-intel' || 'macos-26-intel') }}
+    # Cold Intel builds reached Xcode tests at minute 36 in CI.
+    timeout-minutes: ${{ matrix.architecture == 'x86_64' && 90 || 50 }}
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
         with:
           persist-credentials: false
+      - name: Select Xcode 26.3 on macOS 15
+        if: (matrix.architecture == 'x86_64' && inputs.intel_runner == 'macos-15-intel') ||
+          (matrix.architecture == 'arm64' && inputs.arm_runner == 'macos-15')
+        run: |
+          developer_dir=/Applications/Xcode_26.3.app/Contents/Developer
+          test -x "$developer_dir/usr/bin/xcodebuild"
+          DEVELOPER_DIR="$developer_dir" xcodebuild -version
+          printf 'DEVELOPER_DIR=%s\n' "$developer_dir" >> "$GITHUB_ENV"
       - name: Install native build tools
         env:
           HOMEBREW_NO_AUTO_UPDATE: 1
         run: |
+          sw_vers
           brew install xcodegen rsync
           printf '%s/bin\n' "$(brew --prefix rsync)" >> "$GITHUB_PATH"
           xcodebuild -downloadComponent MetalToolchain
@@ -93,6 +124,13 @@ jobs:
         with:
           persist-credentials: false
       - run: python3 -B scripts/check-rdp-vendor.py
+      - name: Scan the locked Swift packages for advisories
+        run: |
+          curl -fsSL --retry 3 https://github.com/google/osv-scanner/releases/download/v2.7.1/osv-scanner_linux_amd64 -o "$RUNNER_TEMP/osv-scanner"
+          printf 'fb7dab19a8bd9bbe5c3189f09d4b7ee1820c9553a23bac202648a56efd2f6ee8  %s\n' "$RUNNER_TEMP/osv-scanner" | sha256sum -c -
+          chmod 700 "$RUNNER_TEMP/osv-scanner"
+          sha256sum Package.resolved
+          "$RUNNER_TEMP/osv-scanner" scan source --lockfile=Package.resolved --all-packages
       - run: cargo install cargo-audit --version 0.22.2 --locked --root "$RUNNER_TEMP/audit"
       - run: |
           failed=0

@@ -90,7 +90,8 @@ def must_complete(event):
 
 
 def verify(binary, recovery_test=None):
-    with tempfile.TemporaryDirectory(prefix="ruwac-files-", dir="/private/tmp") as temporary:
+    temporary_root = "/private/tmp" if sys.platform == "darwin" else None
+    with tempfile.TemporaryDirectory(prefix="ruwac-files-", dir=temporary_root) as temporary:
         root = pathlib.Path(temporary)
         host, identity = root / "host", root / "identity"
         for key in (host, identity):
