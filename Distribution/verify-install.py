@@ -284,6 +284,13 @@ def qualify(brew, output, previous_zip, candidate_zip, version, previous, candid
         require(not installed() and not app.exists(), "Homebrew install state remains after cleanup.")
 
 
+def rehearsal_result_line(receipt):
+    # The log digest itself is computed after writing this line.
+    result = {key: value for key, value in receipt.items() if key != "install_log_sha256"}
+    payload = json.dumps(result, sort_keys=True, separators=(",", ":"), allow_nan=False).encode("ascii")
+    return "RUWAC_INSTALL_RESULT_SHA256 " + hashlib.sha256(payload).hexdigest()
+
+
 def compare_install_receipts(arm64, intel, commit, archive_sha):
     require(re.fullmatch(r"[a-f0-9]{40}", commit) and re.fullmatch(r"[a-f0-9]{64}", archive_sha),
             "Supply the approved commit and ZIP SHA-256.")
@@ -300,8 +307,13 @@ def compare_install_receipts(arm64, intel, commit, archive_sha):
                 f"{architecture} source commit differs from the approved release.")
         require(record["verifier_sha256"] == expected_driver,
                 f"{architecture} used a different install verifier.")
-        log_sha = file_digest(path.with_name("install.log"))
-        require(record["install_log_sha256"] == log_sha, f"{architecture} install log digest differs.")
+        result_line = ("\n" + rehearsal_result_line(record) + "\n").encode("ascii")
+        with path.with_name("install.log").open("rb") as log:
+            log_sha = digest(log)
+            require(record["install_log_sha256"] == log_sha, f"{architecture} install log digest differs.")
+            require(log.tell() >= len(result_line), f"{architecture} final rehearsal result differs from the log.")
+            log.seek(-len(result_line), os.SEEK_END)
+            require(log.read() == result_line, f"{architecture} final rehearsal result differs from the log.")
         candidate, previous = record["candidate_archive"], record["previous_archive"]
         port = record["port_version"]
         require(candidate["archive_sha256"] == archive_sha and previous["archive_sha256"] == PUBLISHED_SHA,
@@ -404,9 +416,13 @@ def main():
             with install_log.open("w", encoding="utf-8") as log:
                 qualify(args.brew.absolute(), output, previous_zip, candidate_zip, args.port_version,
                         previous, candidate, receipt, log)
+                receipt["result"] = "passed"
+                print(rehearsal_result_line(receipt), file=log)
             receipt["install_log_sha256"] = file_digest(install_log)
-        receipt["result"] = "passed"
+        else:
+            receipt["result"] = "passed"
     except (BadZipFile, KeyError, OSError, ValueError, subprocess.SubprocessError) as error:
+        receipt["result"] = "failed"
         receipt["error"] = str(error)
         print(error, file=sys.stderr)
     finally:
