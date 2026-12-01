@@ -16,15 +16,16 @@ jobs:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
         with:
           persist-credentials: false
-          fetch-depth: 2
+          fetch-depth: 4
       - run: |
-          test "$(git rev-parse HEAD^)" = 9b7efed064f7023075bf5274f9949fff40a4e705
+          source=aa410a939986c050a13d54645d7af769de1fcc8f
+          git merge-base --is-ancestor "$source" HEAD
           changed=$(printf '%s\n' .github/workflows/rdp-viewport-probe.yml scripts/public-files.py)
-          test "$(git diff --name-only HEAD^ HEAD)" = "$changed"
-          git show -s --format=%H%n%T HEAD^
+          test "$(git diff --name-only "$source" HEAD)" = "$changed"
+          git show -s --format=%H%n%T "$source"
           swift --version
-          sha256sum App/{RDPCanvas,RDPViewportSize,RemoteDesktopWorkspace}.swift Tests/RDPViewportTests.swift
-          swiftc -swift-version 6 -parse App/{RDPCanvas,RDPViewportSize,RemoteDesktopWorkspace}.swift Tests/RDPViewportTests.swift
+          sha256sum App/{RDPCanvas,RDPViewportSize,RemoteDesktopWorkspace}.swift Tests/{RDPViewportTests,WorkspaceInventoryTests}.swift
+          swiftc -swift-version 6 -parse App/{RDPCanvas,RDPViewportSize,RemoteDesktopWorkspace}.swift Tests/{RDPViewportTests,WorkspaceInventoryTests}.swift
           package="$RUNNER_TEMP/viewport"
           mkdir -p "$package/Sources/RUWAC" "$package/Tests/RUWACTests"
           cp App/RDPViewportSize.swift "$package/Sources/RUWAC/"
