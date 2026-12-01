@@ -345,7 +345,8 @@
         "Distribution/package-app.sh",
         "scripts/test-package-verification.py",
         "Distribution/verify-install.py",
-        "scripts/test-install-verification.py"
+        "scripts/test-install-verification.py",
+        ".github/workflows/verification.yml"
       ]
     },
     {

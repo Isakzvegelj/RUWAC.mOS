@@ -17,6 +17,10 @@ on:
         options:
           - macos-26-intel
           - macos-15-intel
+      universal:
+        description: Verify both slices of the development archive on Apple silicon
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -74,7 +78,7 @@ jobs:
             # Cold Intel builds reached Xcode tests at minute 36 in CI.
             timeout: 90
     runs-on: ${{ matrix.architecture == 'x86_64' && inputs.intel_runner == 'macos-15-intel' && 'macos-15-intel' || matrix.runner }}
-    timeout-minutes: ${{ matrix.timeout }}
+    timeout-minutes: ${{ inputs.universal && matrix.architecture == 'arm64' && 75 || matrix.timeout }}
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
         with:
@@ -90,6 +94,9 @@ jobs:
           xcodebuild -downloadComponent MetalToolchain
           rustup toolchain install stable --profile minimal --component clippy --component rustfmt
           rustup default stable
+      - name: Install the Intel Rust target for the universal archive
+        if: inputs.universal && matrix.architecture == 'arm64'
+        run: rustup target add x86_64-apple-darwin
       - name: Build historical routing fixtures
         id: compatibility_build
         if: inputs.compatibility
@@ -99,11 +106,15 @@ jobs:
         env:
           EXPECTED_ARCH: ${{ matrix.architecture }}
           COMPATIBILITY: ${{ inputs.compatibility }}
+          UNIVERSAL: ${{ inputs.universal && matrix.architecture == 'arm64' }}
         run: |
           options=()
           if [[ "$COMPATIBILITY" == true ]]; then
             options+=(--older-engine "$RUNNER_TEMP/compatibility/older-engine/ruwac")
             options+=(--previous-engine "$RUNNER_TEMP/compatibility/previous-engine/ruwac")
+          fi
+          if [[ "$UNIVERSAL" == true ]]; then
+            options+=(--universal)
           fi
           python3 -B scripts/verify-macos.py "$RUNNER_TEMP/verification" --expect-arch "$EXPECTED_ARCH" --lint --show-failures "${options[@]}"
       - name: Upload the verification receipt
