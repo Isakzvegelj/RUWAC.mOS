@@ -69,10 +69,15 @@ dnf -y install "ruwac-$legacy-1.fc44" >&2
 fixture_cli serve >"$scratch/daemon.log" 2>&1 &
 daemon=$!
 stage=daemon-startup
+ready=0
 for _ in {1..100}; do
-    if fixture_cli rpc health --json > "$scratch/health-before.json" 2>/dev/null; then break; fi
+    if fixture_cli health --json > "$scratch/health-before.json" 2>/dev/null; then
+        ready=1
+        break
+    fi
     sleep 0.1
 done
+[[ $ready == 1 && -S $socket ]]
 before=$(python3 -c 'import json,sys; print(json.load(sys.stdin)["result"]["pid"])' < "$scratch/health-before.json")
 socket_before=$(stat -c '%d:%i' "$socket")
 
@@ -82,7 +87,7 @@ stage=upgrade
 runuser -u fixture -- /bin/bash "$helper" ruwac unused-bootstrap >&2
 [[ $(installed_version ruwac) == "$expected" ]]
 require_repo_signatures apps
-after=$(fixture_cli rpc health --json | python3 -c 'import json,sys; print(json.load(sys.stdin)["result"]["pid"])')
+after=$(fixture_cli health --json | python3 -c 'import json,sys; print(json.load(sys.stdin)["result"]["pid"])')
 [[ $before == "$after" && $socket_before == "$(stat -c '%d:%i' "$socket")" ]]
 stage=protected-current-query
 protect_dnf_state
