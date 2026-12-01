@@ -292,6 +292,14 @@ def verify(args):
     with tempfile.TemporaryDirectory(prefix="rwfocus-", dir="/private/tmp") as focus_fixture:
         python("terminal-focus", "Tests/Fixtures/client_focus.py", "--binary", engine, "--evidence", focus_fixture)
     python("terminal-pty", "NativeEngine/tests/macos-session.py", engine)
+    python("terminal-input-lifecycle", "Tests/Fixtures/terminal_input.py", engine)
+    python("terminal-nested-mouse", "Tests/Fixtures/nested_mouse.py", engine)
+    python("terminal-atomic-paste", "Tests/Fixtures/atomic_paste.py", engine)
+    python("engine-checkpoint-consistency", "Tests/Fixtures/checkpoint_consistency.py", engine)
+    python("terminal-multiplexer-commands", "Tests/Fixtures/multiplexer_commands.py", engine)
+    if args.previous_engine:
+        python("terminal-multiplexer-commands-previous", "Tests/Fixtures/multiplexer_commands.py",
+               engine, "--daemon-binary", args.previous_engine)
     python("terminal-styled-history", "Tests/Fixtures/styled_history.py", engine)
     if args.previous_engine:
         python("terminal-styled-history-previous", "Tests/Fixtures/styled_history.py",
