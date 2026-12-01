@@ -6,6 +6,10 @@ on:
     branches: [main]
   workflow_dispatch:
     inputs:
+      fedora_copr_version:
+        description: Run the Fedora COPR install and upgrade fixtures for this binary RPM version
+        type: string
+        default: ""
       arm_runner:
         description: GitHub-hosted Apple silicon macOS image
         type: choice
@@ -70,7 +74,85 @@ jobs:
           "$RUNNER_TEMP/validators/gitleaks" dir . --config scripts/gitleaks.toml --no-banner --redact > "$RUNNER_TEMP/scan.log" 2>&1 || { echo 'Secret scan failed. Inspect privately.'; exit 1; }
           "$RUNNER_TEMP/validators/gitleaks" git . --config scripts/gitleaks.toml --log-opts=--all --no-banner --redact > "$RUNNER_TEMP/history.log" 2>&1 || { echo 'Git history secret scan failed. Inspect privately.'; exit 1; }
 
+  fedora-copr:
+    name: Fedora ${{ matrix.fedora.release }} COPR ${{ matrix.transaction.operation }} (${{ matrix.transaction.scope }})
+    if: inputs.fedora_copr_version != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        fedora:
+          - release: 44
+            image: quay.io/fedora/fedora@sha256:af29a17808b9054b871db988171f0c6c6186306d5817bc2e60c3d257564634e4
+            artifact_prefix: fedora-copr
+          - release: 45
+            image: quay.io/fedora/fedora@sha256:d4eed00dd63f7975730f283eecf48401025802f2f1f2c5f584b3c5340196b550
+            artifact_prefix: fedora45-copr
+        transaction:
+          - operation: install
+            scope: cli
+          - operation: upgrade
+            scope: cli
+          - operation: upgrade
+            scope: desktop
+    env:
+      FEDORA_IMAGE: ${{ matrix.fedora.image }}
+      FEDORA_RELEASE: ${{ matrix.fedora.release }}
+      EXPECTED_VERSION: ${{ inputs.fedora_copr_version }}
+      PACKAGE_SCOPE: ${{ matrix.transaction.scope }}
+      COPR_OPERATION: ${{ matrix.transaction.operation }}
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+      - name: Rehearse the signed COPR transaction in a disposable Fedora container
+        run: |
+          set -o pipefail
+          [[ "$EXPECTED_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && ( $PACKAGE_SCOPE == cli || $PACKAGE_SCOPE == desktop ) ]]
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          tar -cf - App/Resources/RemoteRUWACSetup.sh Tests/Fixtures/fedora-copr-install.sh \
+            Tests/Fixtures/fedora-copr-terminals.py Tests/Fixtures/protocol.py Tests/Fixtures/tui_startup.py \
+            Tests/Fixtures/primary/receiver.py |
+            docker run --rm -i --platform linux/amd64 -e RUWAC_DISPOSABLE_FEDORA=1 "$FEDORA_IMAGE" \
+              /bin/bash -ec 'cd /tmp; tar -xf -; bash Tests/Fixtures/fedora-copr-install.sh App/Resources/RemoteRUWACSetup.sh "$1" "$2" "$3" "$4"' \
+              fixture "$EXPECTED_VERSION" "$PACKAGE_SCOPE" "$COPR_OPERATION" "$FEDORA_RELEASE" > "$RUNNER_TEMP/copr-result.json"
+          python3 -B - <<'PY'
+          import hashlib
+          import json
+          import os
+          from pathlib import Path
+          import subprocess
+
+          receipt = Path(os.environ["RUNNER_TEMP"]) / "copr-result.json"
+          result = json.loads(receipt.read_bytes())
+          if (result.get("status") != "passed" or result.get("after") != os.environ["EXPECTED_VERSION"]
+                  or result.get("scope") != os.environ["PACKAGE_SCOPE"]
+                  or result.get("operation") != os.environ["COPR_OPERATION"]
+                  or result.get("distribution") != f"fedora-{os.environ['FEDORA_RELEASE']}-x86_64"):
+              raise SystemExit("Unexpected Fedora COPR result.")
+          result.update(
+              source_commit=os.environ["GITHUB_SHA"],
+              source_tree=subprocess.check_output(["git", "rev-parse", "HEAD^{tree}"], text=True).strip(),
+              source_archive_sha256=hashlib.sha256(subprocess.check_output(["git", "archive", "HEAD"])).hexdigest(),
+              image=os.environ["FEDORA_IMAGE"],
+              helper_sha256=hashlib.sha256(Path("App/Resources/RemoteRUWACSetup.sh").read_bytes()).hexdigest(),
+              driver_sha256=hashlib.sha256(Path("Tests/Fixtures/fedora-copr-install.sh").read_bytes()).hexdigest(),
+              terminal_fixture_sha256={
+                  name: hashlib.sha256(Path("Tests/Fixtures", name).read_bytes()).hexdigest()
+                  for name in ("fedora-copr-terminals.py", "primary/receiver.py", "protocol.py", "tui_startup.py")
+              },
+          )
+          receipt.write_text(json.dumps(result, indent=2) + "\n")
+          PY
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ${{ matrix.fedora.artifact_prefix }}-${{ matrix.transaction.operation }}-${{ matrix.transaction.scope }}
+          path: ${{ runner.temp }}/copr-result.json
+          if-no-files-found: error
+
   native:
+    if: inputs.fedora_copr_version == ''
     name: macOS verification (${{ matrix.architecture }})
     strategy:
       fail-fast: false
