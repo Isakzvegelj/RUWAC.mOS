@@ -70,7 +70,7 @@ def read_log(path):
 def verify(binary, root):
     checks = []
     environment = {**os.environ, "HOME": str(root), "TERM": "xterm-256color",
-                   "SHELL": "/bin/sh", "ENV": "", "PS1": "$ "}
+                   "SHELL": "/bin/sh", "ENV": "", "BASH_ENV": "", "PS1": "$ "}
     wheel_up = b"\x1b[<64;10;10M"
     middle_click = b"\x1b[<1;5;5M\x1b[<1;5;5m"
     agent = root / "codex"
@@ -90,6 +90,7 @@ with open(sys.argv[1], "ab", buffering=0) as log:
 """, encoding="utf-8")
     mouse_log = root / "mouse.log"
     agent_log = root / "agent.log"
+    shell_paste = root / "shell-paste"
     with daemon(binary, root / "d", environment=environment) as endpoint, Client(endpoint) as peer:
         initial = peer.call("session.create", {"name": "Mouse fixture", "argv": ["/bin/sh", "-i"]})
         session, pane = initial["session"], initial["pane"]
@@ -103,7 +104,7 @@ with open(sys.argv[1], "ab", buffering=0) as log:
         with attached_tui(binary, endpoint, session, environment) as master:
             assert b"\x1b[?1002h" in read_output(master, 1.5)
             checks.append("shell-pane-requests-drag-and-wheel-reports")
-            os.write(master, b"i=1; while [ $i -le 200 ]; do echo line-$i; i=$((i+1)); done\r")
+            os.write(master, b"i=1; while [ $i -le 200 ]; do printf 'line-%03d\\n' \"$i\"; i=$((i+1)); done\r")
             eventually(lambda: "line-200" in capture())
             read_output(master)
 
@@ -117,6 +118,14 @@ with open(sys.argv[1], "ab", buffering=0) as log:
             assert b"\x1b[2J" in live or b"line-200" in live
             checks.append("wheel-down-returns-to-live-view")
 
+            # All the history labels are eight bytes. The shell can read a
+            # complete paste without waiting for a separate, racing Enter key.
+            shell_read = r'''
+printf '%s%s\n' SHELL_ PASTE_READY
+IFS= read -r -n 8 pasted && printf '%s' "$pasted" > "$1"
+'''
+            press(master, "/bin/bash", "--noprofile", "--norc", "-c", shell_read, "fixture", shell_paste)
+            eventually(lambda: "SHELL_PASTE_READY" in capture())
             os.write(master, wheel_up * 20)
             visible = screen_rows(read_output(master))
             target = next(((row, word[0]) for row, line in sorted(visible.items())
@@ -127,7 +136,7 @@ with open(sys.argv[1], "ab", buffering=0) as log:
             eventually(lambda: copied() == word)
             checks.append("drag-selects-into-session-buffer")
             os.write(master, middle_click)
-            eventually(lambda: capture().rstrip().endswith(word))
+            eventually(lambda: read_log(shell_paste) == word.encode())
             checks.append("middle-click-pastes-session-buffer")
 
             press(master, sys.executable, logger, mouse_log)
