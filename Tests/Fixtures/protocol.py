@@ -196,6 +196,31 @@ def verify_listener_ownership(cli, env, endpoint, request, daemon):
     assert request("health")["pid"] == daemon.pid
 
 
+def response_matches(expected, actual):
+    if isinstance(expected, dict):
+        return isinstance(actual, dict) and all(
+            key in actual and response_matches(value, actual[key])
+            for key, value in expected.items()
+        )
+    return type(expected) is type(actual) and expected == actual
+
+
+def verify_primary_wire_vectors(endpoint):
+    vectors = Path(__file__).with_name("primary") / "protocol-v0.json"
+    cases = json.loads(vectors.read_text(encoding="utf-8"))["cases"]
+    assert len({case["id"] for case in cases}) == len(cases) > 0
+    with Client(endpoint) as peer:
+        for case in cases:
+            frame = bytes.fromhex(case["frame_hex"])
+            size = struct.unpack(">I", frame[:4])[0]
+            assert size == len(frame) - 4 and 0 < size <= MAX_FRAME_BYTES, case["id"]
+            assert json.loads(frame[4:]) == case["request"], case["id"]
+            peer.stream.sendall(frame)
+            reply = read_reply(peer.stream, case["request"]["id"])
+            assert response_matches(case["response"], reply), case["id"]
+    print(f"Primary protocol v0: {len(cases)} wire vectors passed")
+
+
 def verify_request_frame_limit(endpoint, expected_pid):
     request = json.dumps({"version": 0, "id": "max-frame", "method": "health", "params": {}}).encode()
     # JSON whitespace fills the frame without changing the health request.
@@ -232,7 +257,7 @@ def verify(binary):
         try:
             eventually(lambda: endpoint.exists() and request("health")["ok"])
             verify_listener_ownership(cli, env, endpoint, request, engine)
-            request("health", version=1, error="VERSION")
+            verify_primary_wire_vectors(endpoint)
             verify_request_frame_limit(endpoint, engine.pid)
             assert request("health")["pid"] == engine.pid
             print("C07 private socket and lock, duplicate start refusal, exact 1 MiB request boundary and version rejection")
