@@ -328,7 +328,7 @@
         "scripts/log-native-receipt.py",
         "Distribution/package-app.sh"
       ],
-      "acceptance": "Native receipts retain the macOS and Xcode build identities and Rust version even when later checks fail. A native replay checks the previously recorded source, verifier, architecture and build tools before building. Hosted verification keeps a digest-checked recovery copy of the receipt in its job log and retries a failed artifact transfer."
+      "acceptance": "Native receipts retain the macOS and Xcode build identities and Rust version even when later checks fail. A native replay checks the previously recorded source, verifier, architecture and build tools before building. Hosted verification keeps a digest-checked recovery copy of the receipt in its job log and retries a failed artifact transfer. Receipt publication requires JSON with unique keys."
     },
     {
       "id": "MAC-REAL-HOST",
