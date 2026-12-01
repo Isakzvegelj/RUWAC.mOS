@@ -10,6 +10,10 @@ on:
         description: Verify both slices of the development archive on Apple silicon
         type: boolean
         default: false
+      universal_intel:
+        description: Verify both slices of the development archive on Intel
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -59,12 +63,16 @@ jobs:
           - architecture: arm64
             runner: macos-26
             timeout: 50
+            universal: ${{ inputs.universal || false }}
+            cross_target: x86_64-apple-darwin
           - architecture: x86_64
             runner: macos-26-intel
             # Cold Intel builds reached Xcode tests at minute 36 in CI.
-            timeout: 90
+            timeout: ${{ inputs.universal_intel && 120 || 90 }}
+            universal: ${{ inputs.universal_intel || false }}
+            cross_target: aarch64-apple-darwin
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: ${{ inputs.universal && matrix.architecture == 'arm64' && 75 || matrix.timeout }}
+    timeout-minutes: ${{ matrix.universal && matrix.architecture == 'arm64' && 75 || matrix.timeout }}
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
         with:
@@ -78,13 +86,15 @@ jobs:
           xcodebuild -downloadComponent MetalToolchain
           rustup toolchain install stable --profile minimal --component clippy --component rustfmt
           rustup default stable
-      - name: Install the Intel Rust target for the universal archive
-        if: inputs.universal && matrix.architecture == 'arm64'
-        run: rustup target add x86_64-apple-darwin
+      - name: Install the complementary Rust target for the universal archive
+        if: matrix.universal
+        env:
+          CROSS_TARGET: ${{ matrix.cross_target }}
+        run: rustup target add "$CROSS_TARGET"
       - name: Run native verification
         env:
           EXPECTED_ARCH: ${{ matrix.architecture }}
-          UNIVERSAL: ${{ inputs.universal && matrix.architecture == 'arm64' }}
+          UNIVERSAL: ${{ matrix.universal }}
         run: |
           options=()
           if [[ "$UNIVERSAL" == true ]]; then

@@ -321,7 +321,8 @@
         "scripts/verify-macos.py",
         "Distribution/package-app.sh",
         ".github/workflows/verification.yml"
-      ]
+      ],
+      "acceptance": "The optional manual lanes build and inspect the app and all three helpers for both Mach-O slices. The receipt binds the archive to the committed source and records the executing architecture. Each architecture requires its own native execution evidence."
     },
     {
       "id": "MAC-REAL-HOST",
