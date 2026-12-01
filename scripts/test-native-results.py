@@ -35,17 +35,20 @@ class NativeResultsTests(unittest.TestCase):
         self.assertTrue(all(row["result"] == "Passed" and row["identifier"].startswith("RUWACMacTests/")
                             for row in passed.values()))
 
-    def test_hosted_local_routes_are_required_without_optional_endpoints(self):
+    def test_generated_mac_cases_are_required_without_optional_endpoints(self):
         args = SimpleNamespace(older_engine=None, previous_engine=None, fedora_secret_service=None, fedora_gnome_rdp=None)
         names = required_app_tests(args)
-        for route in (
+        for name in (
             "DraftImageTests/attachesToLocalSSHAndNestedDraftsThroughTheGuardedRoutes",
             "PreviewTunnelTests/cancelledAttemptLeavesTheReplacementLoopbackTunnelUsable",
+            "RDPCanvasTests/exposesOnlyTheConnectedFrameInTheNativeAccessibilityTree",
+            "RDPCanvasTests/renegotiatesScalingAtTheSameNativeViewportSize",
+            "TerminalLinksTests/opensPlainAndExplicitDocumentLinksFromALiveLocalTerminal",
         ):
-            with self.subTest(route=route):
-                self.assertIn(route, names)
-                rows = [item for item in self.records() if route not in item["nodeIdentifier"]]
-                with self.assertRaisesRegex(RuntimeError, route):
+            with self.subTest(case=name):
+                self.assertIn(name, names)
+                rows = [case for case in self.records() if name not in case["nodeIdentifier"]]
+                with self.assertRaisesRegex(RuntimeError, name):
                     require_passing_tests(matching_test_results(self.report(rows), names))
 
     def test_refuses_missing_or_nonpassing_required_results(self):
