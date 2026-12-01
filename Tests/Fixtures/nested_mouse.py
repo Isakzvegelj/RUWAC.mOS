@@ -74,8 +74,9 @@ def verify(binary, root):
     wheel_up = b"\x1b[<64;10;10M"
     middle_click = b"\x1b[<1;5;5M\x1b[<1;5;5m"
     agent = root / "codex"
-    subprocess.run(["cc", "-Wall", "-Wextra", "-Werror", str(Path(__file__).with_name("nested_mouse_agent.c")),
-                    "-o", str(agent)], check=True, timeout=30)
+    agent_source = Path(__file__).with_name("nested_mouse_agent.c.txt")
+    subprocess.run(["cc", "-Wall", "-Wextra", "-Werror", "-x", "c", str(agent_source), "-o", str(agent)],
+                   check=True, timeout=30)
     logger = root / "mouse.py"
     logger.write_text(r"""import atexit, os, sys, termios, tty
 with open(sys.argv[1], "ab", buffering=0) as log:
