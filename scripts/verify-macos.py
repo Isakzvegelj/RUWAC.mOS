@@ -289,6 +289,7 @@ def verify(args):
     python("terminal-pty", "NativeEngine/tests/macos-session.py", engine)
     python("terminal-input-lifecycle", "Tests/Fixtures/terminal_input.py", engine)
     python("terminal-nested-mouse", "Tests/Fixtures/nested_mouse.py", engine)
+    python("terminal-atomic-paste", "Tests/Fixtures/atomic_paste.py", engine)
     python("terminal-styled-history", "Tests/Fixtures/styled_history.py", engine)
     if args.previous_engine:
         python("terminal-styled-history-previous", "Tests/Fixtures/styled_history.py",
