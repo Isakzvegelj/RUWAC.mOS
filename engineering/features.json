@@ -212,7 +212,8 @@
       "tests": [
         "NativeRDP/tests/loopback.py",
         "Tests/WorkspaceInventoryTests.swift"
-      ]
+      ],
+      "acceptance": "An authenticated generated peer drops its TCP transport three times. The worker must reconnect independently on each new transport and deliver its first and subsequent decoded frames at the last negotiated dimensions."
     },
     {
       "id": "MAC-WINDOWS",
