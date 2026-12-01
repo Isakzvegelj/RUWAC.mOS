@@ -59,9 +59,11 @@ fixture_cli() {
         /usr/bin/ruwac --socket "$socket" "$@"
 }
 require_installed_scope() {
-    local version=$1 package rpm_version rpm_release rpm_arch
+    local version=$1 package identity rpm_version rpm_release rpm_arch
     for package in "${packages[@]}"; do
-        read -r rpm_version rpm_release rpm_arch < <(rpm -q --qf '%{VERSION} %{RELEASE} %{ARCH}\n' "$package") || return 1
+        identity=$(rpm -q --qf '%{VERSION} %{RELEASE} %{ARCH}\n' "$package") || return 1
+        [[ $identity != *$'\n'* ]] || return 1
+        read -r rpm_version rpm_release rpm_arch <<< "$identity" || return 1
         [[ $rpm_version == "$version" && $rpm_release == *".fc$fedora_release" && $rpm_arch == x86_64 ]] || return 1
     done
     if [[ $scope == cli ]]; then
