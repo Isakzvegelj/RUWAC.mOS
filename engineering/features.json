@@ -118,7 +118,8 @@
       "status": "fixture-verified",
       "tests": [
         "Tests/DraftImageTests.swift",
-        "Tests/Fixtures/image_stage.py"
+        "Tests/Fixtures/image_stage.py",
+        "scripts/test-native-results.py"
       ],
       "acceptance": "Exercise direct, SSH and nested draft delivery with a generated provider compiled using the developer directory selected for native verification."
     },
