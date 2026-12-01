@@ -1,0 +1,59 @@
+name: Native receipt transport diagnostic
+
+on:
+  push:
+    branches: [readiness/native-receipt-transport-probe]
+
+permissions:
+  contents: read
+
+jobs:
+  transfer:
+    name: Verify the synthetic ${{ matrix.method }} transfer
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - method: canonical
+            first_file: receipt.json
+          - method: retry
+            first_file: deliberately-absent.json
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+      - name: Generate the synthetic receipt
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          python3 -B - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+          raw = json.dumps({
+              "schema": 1,
+              "source_commit": os.environ["GITHUB_SHA"],
+              "executed_architecture": "x86_64",
+              "status": "passed",
+              "fixture": "synthetic receipt transport comparison " * 480,
+          }, indent=2) + "\n"
+          (Path(os.environ["RUNNER_TEMP"]) / "receipt.json").write_text(raw)
+          PY
+      - name: Record the sanitized verification receipt in the job log
+        run: python3 -B scripts/log-native-receipt.py "$RUNNER_TEMP/receipt.json" "$GITHUB_SHA" x86_64
+      - name: Upload the verification receipt
+        id: upload_verification
+        continue-on-error: true
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: receipt-probe-${{ matrix.method }}
+          path: ${{ runner.temp }}/${{ matrix.first_file }}
+          if-no-files-found: error
+      - name: Retry the verification receipt upload
+        if: ${{ !cancelled() && steps.upload_verification.outcome == 'failure' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: receipt-probe-${{ matrix.method }}-retry
+          path: ${{ runner.temp }}/receipt.json
+          if-no-files-found: error
