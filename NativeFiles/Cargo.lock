@@ -353,7 +353,7 @@ dependencies = [
 
 [[package]]
 name = "ruwac-protocol"
-version = "0.4.95"
+version = "0.4.99"
 dependencies = [
  "serde",
  "serde_json",
