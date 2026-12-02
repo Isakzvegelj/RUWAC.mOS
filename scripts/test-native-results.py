@@ -54,6 +54,7 @@ class NativeResultsTests(unittest.TestCase):
         names = required_app_tests(args)
         for name in (
             "DraftImageTests/attachesToLocalSSHAndNestedDraftsThroughTheGuardedRoutes",
+            "PreviewTunnelTests/cancelledAttemptLeavesTheReplacementLoopbackTunnelUsable",
             "RDPCanvasTests/exposesOnlyTheConnectedFrameInTheNativeAccessibilityTree",
             "RDPCanvasTests/renegotiatesScalingAtTheSameNativeViewportSize",
             "TerminalLinksTests/opensPlainAndExplicitDocumentLinksFromALiveLocalTerminal",
