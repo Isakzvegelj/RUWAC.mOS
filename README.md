@@ -88,7 +88,7 @@ The optional `Tests/live-provider-draft.py` check takes `--ruwac` and `--claude`
 
 ## Distribution
 
-Source release tags identify tested Mac previews. The Homebrew cask continues to install the signed and notarized `0.1.0` build until a new distribution archive is published.
+The Homebrew cask installs the current Developer ID-signed and notarized Mac release. The cask version includes the Mac revision suffix.
 
 ~~~sh
 brew tap w3fans/ruwac https://github.com/w3fans/RUWAC.mOS.git

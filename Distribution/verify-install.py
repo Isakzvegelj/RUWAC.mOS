@@ -114,11 +114,10 @@ def check_installed_files(app, expected):
 
 
 def native_version(port):
-    """Check a supplied release identity against the desktop numeric projection."""
-    match = re.fullmatch(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:m([1-9]))?", port)
-    require(match, "Expected a Fedora version with an optional one-digit Mac revision.")
-    major, minor, patch, revision = match.groups()
-    return f"{major}.{minor}.{10 * int(patch) + int(revision or 0)}"
+    """Return the numeric Apple bundle version for a macOS release identity."""
+    match = re.fullmatch(r"((?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2})(?:m[1-9][0-9]*)?", port)
+    require(match, "Expected a Fedora version with an optional positive Mac revision.")
+    return match.group(1)
 
 
 def verify_release_ref(port, commit, version, build):
@@ -198,8 +197,7 @@ def qualify(brew, output, previous_zip, candidate_zip, version, previous, candid
 
     def render_cask(archive, port_version, sha):
         endpoint = f"{GITHUB}/releases/download/v{port_version}/{archive.name}"
-        apple_version = PUBLISHED_VERSION if port_version == PUBLISHED_VERSION else native_version(port_version)
-        cask_source = run("/usr/bin/ruby", DISTRIBUTION / "render-cask.rb", apple_version, sha, endpoint, GITHUB)
+        cask_source = run("/usr/bin/ruby", DISTRIBUTION / "render-cask.rb", port_version, sha, endpoint, GITHUB)
         cask_source = re.sub(r'^  url ".*"$', lambda _: f"  url {json.dumps(archive.as_uri())}",
                              cask_source, count=1, flags=re.MULTILINE)
         require(archive.as_uri() in cask_source, "Could not stage the rendered cask.")

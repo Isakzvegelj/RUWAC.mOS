@@ -4,7 +4,7 @@ require 'uri'
 
 version, sha256, url, homepage = ARGV
 abort 'Usage: render-cask.rb VERSION SHA256 DOWNLOAD_URL HOMEPAGE' unless ARGV.length == 4
-abort 'Expected a release version' unless version.match?(/\A\d+\.\d+\.\d+\z/)
+abort 'Expected a release version' unless version.match?(/\A(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}(?:m[1-9][0-9]*)?\z/)
 abort 'Expected the SHA-256 of the notarized release archive' unless sha256.match?(/\A[0-9a-f]{64}\z/)
 
 [url, homepage].each do |value|
@@ -16,7 +16,8 @@ abort 'Expected the SHA-256 of the notarized release archive' unless sha256.matc
   end
 end
 
-abort 'Expected a notarized distribution archive name' unless URI.parse(url).path.end_with?("/RUWAC-macOS-#{version}.zip")
+bundle_version = version.split("m", 2).first
+abort 'Expected a notarized distribution archive name' unless URI.parse(url).path.end_with?("/RUWAC-macOS-#{bundle_version}.zip")
 
 puts <<~CASK
   cask "ruwac" do
