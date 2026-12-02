@@ -6,6 +6,13 @@
 
 - Add optional native acceptance against an actual Fedora Secret Service through host-key-pinned OpenSSH.
 
+## 0.4.99m1
+
+- Use the shared Fedora COPR and preserve the installed package set and running sessions when checking or applying remote updates.
+- Reuse adjacent terminal palette entries while preserving their rendering and history.
+- Scope queued RDP controls to the active connection and preserve live views through reconnection and window moves.
+- Expand native protocol, file transfer, and desktop acceptance coverage.
+
 ## 0.4.95m2
 
 - Keep Files transfers and terminal image attachment available when macOS cannot create the native Open dialog. Report the error and leave the existing workspace open.
