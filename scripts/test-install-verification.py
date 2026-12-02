@@ -60,7 +60,7 @@ class InstallVerificationTests(unittest.TestCase):
                                             "-C", str(project), *args], text=True).strip()
 
         git("init", "--quiet")
-        settings = ('    MARKETING_VERSION: "1.2.32"\n    RUWAC_PORT_REVISION: "2"\n'
+        settings = ('    MARKETING_VERSION: "1.2.3"\n    RUWAC_PORT_REVISION: "2"\n'
                     '    CURRENT_PROJECT_VERSION: "42"\n    PRODUCT_BUNDLE_IDENTIFIER: com.pzb.ruwac.mac\n')
         (project / "project.yml").write_text(settings)
         (project / "engineering").mkdir()
@@ -74,7 +74,7 @@ class InstallVerificationTests(unittest.TestCase):
             install, "GITHUB", str(remote.with_suffix(""))
         ):
             def check(build):
-                return install.verify_release_ref("1.2.3m2", sha, "1.2.32", build)
+                return install.verify_release_ref("1.2.3m2", sha, "1.2.3", build)
             self.assertEqual(check(42), {"tag": tag, "commit": sha, "public": False})
             git("push", "--quiet", str(remote), "refs/tags/" + tag)
             self.assertTrue(check(42)["public"])
@@ -181,7 +181,7 @@ class InstallVerificationTests(unittest.TestCase):
                 "port_version": port, "previous_release_build": 35,
                 "verifier_sha256": install.file_digest(Path(install.__file__)),
                 "macos": "15.7.9", "macos_build": "24G830",
-                "candidate_archive": {"archive_sha256": archive_sha, "version": "0.4.952", "build": 36,
+                "candidate_archive": {"archive_sha256": archive_sha, "version": "0.4.95", "build": 36,
                                       "bundle_files": dict.fromkeys((install.PLIST, *self.executables), helper_sha)},
                 "previous_archive": {"archive_sha256": install.PUBLISHED_SHA, "version": "0.1.0", "build": 1,
                                      "bundle_files": dict.fromkeys((install.PLIST, install.MAIN), "4" * 64)},
@@ -265,11 +265,11 @@ class InstallVerificationTests(unittest.TestCase):
                     install.inspect_archive(path, checksum, self.version, self.executables)
 
     def test_projects_supplied_product_family_versions(self):
-        for port, expected in (("0.4.95m2", "0.4.952"), ("0.4.96", "0.4.960"), ("0.4.96m1", "0.4.961"),
-                               ("1.0.0", "1.0.0"), ("1.0.0m1", "1.0.1")):
+        for port, expected in (("0.4.95m2", "0.4.95"), ("0.4.96", "0.4.96"), ("0.4.96m1", "0.4.96"),
+                               ("0.4.96m10", "0.4.96"), ("1.0.0m1", "1.0.0")):
             with self.subTest(port=port):
                 self.assertEqual(install.native_version(port), expected)
-        for port in ("0.4.96m0", "0.4.96m10", "0.4.096", "0.4.96m"):
+        for port in ("0.4.96m0", "0.4.96m01", "0.4.096", "0.4.96m", "0.4.96i1"):
             with self.subTest(port=port), self.assertRaises(ValueError):
                 install.native_version(port)
 
@@ -284,7 +284,7 @@ class InstallVerificationTests(unittest.TestCase):
         (repo / "engineering").mkdir()
         (repo / "engineering/upstream.json").write_text(json.dumps({"product_version": "1.2.3"}))
         (repo / "project.yml").write_text(
-            '  MARKETING_VERSION: "1.2.31"\n  CURRENT_PROJECT_VERSION: "42"\n'
+            '  MARKETING_VERSION: "1.2.3"\n  CURRENT_PROJECT_VERSION: "42"\n'
             '  RUWAC_PORT_REVISION: "1"\n  PRODUCT_BUNDLE_IDENTIFIER: com.pzb.ruwac.mac\n'
         )
         git("add", "engineering/upstream.json", "project.yml")
@@ -299,14 +299,14 @@ class InstallVerificationTests(unittest.TestCase):
             install, "GITHUB", str(remote.with_suffix(""))
         ):
             (repo / "Distribution").mkdir()
-            result = install.verify_release_ref("1.2.3m1", commit, "1.2.31", 42)
+            result = install.verify_release_ref("1.2.3m1", commit, "1.2.3", 42)
             self.assertEqual(result, {"tag": "v1.2.3m1", "commit": commit, "public": True})
             with self.assertRaisesRegex(ValueError, "CURRENT_PROJECT_VERSION"):
-                install.verify_release_ref("1.2.3m1", commit, "1.2.31", 43)
+                install.verify_release_ref("1.2.3m1", commit, "1.2.3", 43)
             with self.assertRaisesRegex(ValueError, "already points to"):
-                install.verify_release_ref("1.2.3m1", "0" * 40, "1.2.31", 42)
+                install.verify_release_ref("1.2.3m1", "0" * 40, "1.2.3", 42)
             with self.assertRaisesRegex(ValueError, "missing"):
-                install.verify_release_ref("1.2.3m2", commit, "1.2.32", 43)
+                install.verify_release_ref("1.2.3m2", commit, "1.2.3", 43)
 
     def test_checks_all_installed_bytes_and_paths(self):
         asset = "Contents/Resources/sample.txt"
