@@ -100,12 +100,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        # Pin the official Quay Linux/amd64 manifests used by the receipts.
         fedora:
           - release: 44
-            image: quay.io/fedora/fedora@sha256:af29a17808b9054b871db988171f0c6c6186306d5817bc2e60c3d257564634e4
+            image: quay.io/fedora/fedora@sha256:0d20d0a79fafce3ba8f0d2fa14709c575f3bff7c97669314cba41e569cccdce6
             artifact_prefix: fedora-copr
           - release: 45
-            image: quay.io/fedora/fedora@sha256:d4eed00dd63f7975730f283eecf48401025802f2f1f2c5f584b3c5340196b550
+            image: quay.io/fedora/fedora@sha256:0a940cbcff2f31d8c76a68baf0fe7271a46cc543823c8b4ff980e6ca9afebedb
             artifact_prefix: fedora45-copr
         transaction:
           - operation: install
@@ -140,6 +141,7 @@ jobs:
           import json
           import os
           from pathlib import Path
+          import re
           import subprocess
 
           receipt = Path(os.environ["RUNNER_TEMP"]) / "copr-result.json"
@@ -149,6 +151,17 @@ jobs:
                   or result.get("operation") != os.environ["COPR_OPERATION"]
                   or result.get("distribution") != f"fedora-{os.environ['FEDORA_RELEASE']}-x86_64"):
               raise SystemExit("Unexpected Fedora COPR result.")
+          scope = ["ruwac"] if os.environ["PACKAGE_SCOPE"] == "cli" else ["ruwac", "ruwac-desktop"]
+          artifacts = result["rpm_artifacts"]
+          release = os.environ["FEDORA_RELEASE"]
+          if result["fedora_version_id"] != release or [rpm["name"] for rpm in artifacts] != scope:
+              raise SystemExit("Unexpected Fedora RPM scope or release.")
+          for rpm in artifacts:
+              if (rpm["version"] != os.environ["EXPECTED_VERSION"] or rpm["arch"] != "x86_64"
+                      or not rpm["release"].endswith(f".fc{release}")
+                      or any(not re.fullmatch(r"[0-9a-f]{64}", rpm[key])
+                             for key in ("header_sha256", "rpm_sha256"))):
+                  raise SystemExit("Unexpected Fedora RPM identity or digest.")
           result.update(
               source_commit=os.environ["GITHUB_SHA"],
               source_tree=subprocess.check_output(["git", "rev-parse", "HEAD^{tree}"], text=True).strip(),
@@ -175,7 +188,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     env:
-      FEDORA_IMAGE: quay.io/fedora/fedora@sha256:af29a17808b9054b871db988171f0c6c6186306d5817bc2e60c3d257564634e4
+      FEDORA_IMAGE: quay.io/fedora/fedora@sha256:0d20d0a79fafce3ba8f0d2fa14709c575f3bff7c97669314cba41e569cccdce6
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
         with:
