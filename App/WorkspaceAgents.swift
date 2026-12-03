@@ -117,12 +117,7 @@ struct WorkspaceAgents: View {
                                     } catch {}
                                 }
                             } label: {
-                                VStack(alignment: .leading) {
-                                    Label(row.title, systemImage: row.session?.isDormant == true ? "clock" : "terminal")
-                                    if row.session == nil {
-                                        Text("Saved terminal unavailable").font(.caption).foregroundStyle(.secondary)
-                                    }
-                                }
+                                AgentSessionLabel(row: row, client: engine?.client)
                             }
                             .buttonStyle(.borderless)
                             .disabled(row.session == nil || engine == nil || opening != nil)
@@ -164,6 +159,56 @@ struct WorkspaceAgents: View {
                 issue = error.localizedDescription
             } catch {}
             loading = false
+        }
+    }
+}
+
+private struct AgentSessionLabel: View {
+    private enum Activity {
+        case unknown
+        case running(lastOutput: Date?)
+    }
+
+    let row: AgentSessionHistory.Row
+    let client: DesktopClient?
+    @State private var activity = Activity.unknown
+
+    var body: some View {
+        VStack(alignment: .leading) {
+            Label(row.title, systemImage: row.session?.isDormant == true ? "clock" : "terminal")
+            if row.session == nil {
+                Text("Saved terminal unavailable").font(.caption).foregroundStyle(.secondary)
+            } else if case .running(let lastOutput) = activity {
+                if let lastOutput {
+                    Text("Last output \(lastOutput, style: .relative) ago")
+                        .font(.caption).foregroundStyle(.secondary)
+                } else {
+                    Text("Running").font(.caption).foregroundStyle(.secondary)
+                }
+            }
+        }
+        .task(id: row) {
+            activity = .unknown
+            guard let client, let terminal = row.entry.terminal, let session = row.session,
+                  !session.isDormant else { return }
+            while !Task.isCancelled {
+                do {
+                    let age = try await client.requireLiveTerminal(terminal, session: row.entry.session, socket: row.entry.socket)
+                    try Task.checkCancellation()
+                    let lastOutput = age.flatMap { milliseconds -> Date? in
+                        let seconds = Double(milliseconds) / 1_000
+                        guard seconds <= ProcessInfo.processInfo.systemUptime else { return nil }
+                        return Date.now.addingTimeInterval(-seconds)
+                    }
+                    activity = .running(lastOutput: lastOutput)
+                    try await Task.sleep(for: .seconds(8))
+                } catch where !Task.isCancelled {
+                    activity = .unknown
+                    return
+                } catch {
+                    return
+                }
+            }
         }
     }
 }

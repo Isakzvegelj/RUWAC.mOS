@@ -200,7 +200,9 @@ struct DesktopClient: Sendable {
         return created
     }
 
-    func requireLiveTerminal(_ terminal: LiveTerminalIdentity, session: String, socket: String) async throws {
+    /// Returns daemon-reported milliseconds since the last visible output, if available.
+    @discardableResult
+    func requireLiveTerminal(_ terminal: LiveTerminalIdentity, session: String, socket: String) async throws -> UInt64? {
         try terminal.validate()
         try Self.requireID(session, kind: "session")
         try Self.requireSocketPath(socket)
@@ -209,6 +211,7 @@ struct DesktopClient: Sendable {
               job.pid == terminal.pid, job.phase == "running" else {
             throw DesktopError.failed("The saved agent terminal is no longer available.")
         }
+        return job.lastOutputAgeMilliseconds
     }
 
     func sizingStatus(for session: DesktopSession, on machine: Machine) async throws -> TerminalSizingStatus {
@@ -336,6 +339,12 @@ struct DesktopClient: Sendable {
         let session: String
         let pid: Int?
         let phase: String
+        let lastOutputAgeMilliseconds: UInt64?
+
+        enum CodingKeys: String, CodingKey {
+            case id, window, session, pid, phase
+            case lastOutputAgeMilliseconds = "last_output_age_ms"
+        }
     }
     private struct CreatedWindow: Decodable { let window: String }
 

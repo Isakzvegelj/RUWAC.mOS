@@ -127,7 +127,8 @@ struct DesktopProtocolTests {
         let socket = "/tmp/generated-engine/retained.sock"
         let target = LiveTerminalIdentity(window: window, pane: pane, pid: 1234)
 
-        func client(pid: Int, phase: String, reportedWindow: String, reportedSession: String) -> DesktopClient {
+        func client(pid: Int, phase: String, reportedWindow: String, reportedSession: String,
+                    outputAge: Int? = 1250) -> DesktopClient {
             DesktopClient(command: TestCommand { _, _ in throw DesktopError.invalidReply }) { usedSocket in
                 #expect(usedSocket == socket)
                 return TestCommand { arguments, input in
@@ -144,7 +145,7 @@ struct DesktopProtocolTests {
                         #expect((request["params"] as? [String: String])?["pane"] == pane)
                         return ["version": 0, "id": id, "result": [
                             "id": pane, "session": reportedSession, "window": reportedWindow,
-                            "phase": phase, "pid": pid,
+                            "phase": phase, "pid": pid, "last_output_age_ms": outputAge.map { $0 as Any } ?? NSNull(),
                         ]]
                     default: throw DesktopError.invalidReply
                     }
@@ -155,7 +156,10 @@ struct DesktopProtocolTests {
         let original = client(pid: 1234, phase: "running", reportedWindow: window, reportedSession: session)
         let receipt = try await original.createSessionDetails(named: "Generated agent", on: .local, socket: socket)
         #expect(receipt.initialTerminal == target)
-        try await original.requireLiveTerminal(target, session: session, socket: socket)
+        #expect(try await original.requireLiveTerminal(target, session: session, socket: socket) == 1250)
+        let noOutput = client(pid: 1234, phase: "running", reportedWindow: window, reportedSession: session,
+                              outputAge: nil)
+        #expect(try await noOutput.requireLiveTerminal(target, session: session, socket: socket) == nil)
         let wrongWindow = "window_" + String(repeating: "d", count: 32)
         let wrongSession = "session_" + String(repeating: "e", count: 32)
         for decoy in [
