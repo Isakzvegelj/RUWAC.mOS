@@ -3,7 +3,7 @@ name: Mac engineering verification
 on:
   pull_request:
   push:
-    branches: [main, qualification/vmm-signed-install-20261203]
+    branches: [main, qualification/vmm-signed-install-arm15-20261203]
   workflow_dispatch:
     inputs:
       fedora_secret_service:
@@ -60,7 +60,7 @@ concurrency:
 
 jobs:
   public-source:
-    if: github.ref_name != 'qualification/vmm-signed-install-20261203'
+    if: github.ref_name != 'qualification/vmm-signed-install-arm15-20261203'
     name: Public source checks
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -216,7 +216,7 @@ jobs:
           if-no-files-found: error
 
   native:
-    if: inputs.fedora_copr_version == '' && !inputs.fedora_secret_service && github.ref_name != 'qualification/vmm-signed-install-20261203'
+    if: inputs.fedora_copr_version == '' && !inputs.fedora_secret_service && github.ref_name != 'qualification/vmm-signed-install-arm15-20261203'
     name: macOS verification (${{ matrix.architecture }})
     strategy:
       fail-fast: false
@@ -308,7 +308,7 @@ jobs:
           if-no-files-found: error
 
   advisories:
-    if: github.ref_name != 'qualification/vmm-signed-install-20261203'
+    if: github.ref_name != 'qualification/vmm-signed-install-arm15-20261203'
     name: Dependency advisories
     runs-on: ubuntu-24.04
     timeout-minutes: 25
@@ -333,16 +333,14 @@ jobs:
           exit "$failed"
 
   signed-install:
-    if: github.ref_name == 'qualification/vmm-signed-install-20261203'
+    if: github.ref_name == 'qualification/vmm-signed-install-arm15-20261203'
     name: Published signed install (${{ matrix.arch }})
     strategy:
       fail-fast: false
       matrix:
         include:
           - arch: arm64
-            runner: macos-26
-          - arch: x86_64
-            runner: macos-15-intel
+            runner: macos-15
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     env:
