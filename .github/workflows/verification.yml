@@ -17,21 +17,34 @@ jobs:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
         with:
           persist-credentials: false
-          fetch-depth: 2
+          fetch-depth: 3
       - name: Run the real OpenSSH transfer and recovery fixture
         shell: bash
         env:
           CARGO_PROFILE_DEV_DEBUG: "0"
           CARGO_PROFILE_TEST_DEBUG: "0"
           CARGO_INCREMENTAL: "0"
+          FIXTURE_COMMIT: d93bf7b2b866375b663ffa708381b80b58beba7c
         run: |
           set -euo pipefail
           test "$(uname -m)" = x86_64
           test -x /usr/sbin/sshd
-          test -x /usr/bin/rsync
           sudo -n install -d -m 0755 /run/sshd
-          test "$(git show HEAD^:NativeFiles/tests/loopback.py | git hash-object --stdin)" = \
+          git merge-base --is-ancestor "$FIXTURE_COMMIT" HEAD
+          test "$(git show "$FIXTURE_COMMIT:NativeFiles/tests/loopback.py" | git hash-object --stdin)" = \
                "$(git hash-object NativeFiles/tests/loopback.py)"
+          dependency="$(mktemp -d "$RUNNER_TEMP/rsync.XXXXXXXX")"
+          curl -fsSL --retry 2 --max-time 60 https://download.samba.org/pub/rsync/src/rsync-3.5.2.tar.gz -o "$dependency/source.tar.gz"
+          printf '%s  %s\n' 'a10d591825251e070f74c98df3daad195def4ed81b4a2de16169026aea33f6c8' "$dependency/source.tar.gz" | sha256sum -c -
+          tar -xzf "$dependency/source.tar.gz" -C "$dependency"
+          (
+            cd "$dependency/rsync-3.5.2"
+            ./configure --disable-openssl --disable-xxhash --disable-zstd --disable-lz4 --with-included-popt --with-included-zlib > "$dependency/configure.log"
+            make -j2 rsync > "$dependency/build.log"
+          )
+          test ! -e /usr/local/bin/rsync
+          sudo -n install -m 0755 "$dependency/rsync-3.5.2/rsync" /usr/local/bin/rsync
+          /usr/local/bin/rsync --version
           rustup toolchain install 1.100.1 --profile minimal
           export CARGO_TARGET_DIR="$RUNNER_TEMP/native-files"
           cargo +1.100.1 test --manifest-path NativeFiles/Cargo.toml --locked --message-format json > "$RUNNER_TEMP/files-test.jsonl"
@@ -55,12 +68,13 @@ jobs:
           sha = lambda file: hashlib.sha256(Path(file).read_bytes()).hexdigest()
           receipt = {
               "result": "passed",
-              "fixture_source_commit": git("rev-parse", "HEAD^"),
+              "fixture_source_commit": git("rev-parse", os.environ["FIXTURE_COMMIT"]),
               "fixture_source_sha256": sha("NativeFiles/tests/loopback.py"),
               "cargo_lock_sha256": sha("NativeFiles/Cargo.lock"),
               "helper_sha256": sha(sys.argv[1]),
               "recovery_test_sha256": sha(os.environ["RECOVERY"]),
               "architecture": os.uname().machine,
+              "rsync_sha256": sha("/usr/local/bin/rsync"),
               "transport_drop_then_resume": True,
           }
           Path(os.environ["RUNNER_TEMP"], "sftp-recovery-result.json").write_text(json.dumps(receipt, indent=2) + "\n")
