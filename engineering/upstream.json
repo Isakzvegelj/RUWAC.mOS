@@ -27,6 +27,7 @@
   "adaptations": {
     "App/WorkspaceAgents.swift": "Follow primary preserved engine agent routing from 6e3bccd1d85d29e9fa53d0cf319add8b21659245. Record the pane, window and process returned during session creation and revalidate the live job over the original socket before selecting it. Adopt observed terminal activity from primary 7f0b08964946e00e4a8be791af5a6987ab3a0a44 using bounded, visible-row metadata refresh.",
     "NativeEngine/crates/ruwac-tui/src/lib.rs": "Prepare the macOS transport for preserved-engine exact pane navigation from primary 6e3bccd1d85d29e9fa53d0cf319add8b21659245. Select a verified live pane on the attached client without changing shared focus.",
+    "Tests/Fixtures/engine_activate.py": "Port the primary local and SSH activation fixture at 4ab5feb0b307b59d27479c71836d07ae4a2cf79d to the packaged Mac engine. Verify fresh activation, scoped refusal, the known-host command, repeated activation, and existing terminal continuity with the pinned previous engine.",
     "NativeEngine/crates/ruwac-term/src/lib.rs": "Adopt primary adjacent render palette reuse from 3775675b938ea93788ceb74885f26ebf2986ed47. Verify exact compact indices, combining text and styles against the plain render and restored checkpoint.",
     "scripts/privacy-check.py": "Normalize the repository path before comparing the location of an owner-only policy on macOS.",
     "scripts/test-privacy-check.py": "Unchanged primary synthetic privacy tests.",
