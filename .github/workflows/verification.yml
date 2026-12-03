@@ -17,7 +17,7 @@ jobs:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
         with:
           persist-credentials: false
-          fetch-depth: 3
+          fetch-depth: 4
       - name: Run the real OpenSSH transfer and recovery fixture
         shell: bash
         env:
@@ -34,16 +34,12 @@ jobs:
           test "$(git show "$FIXTURE_COMMIT:NativeFiles/tests/loopback.py" | git hash-object --stdin)" = \
                "$(git hash-object NativeFiles/tests/loopback.py)"
           dependency="$(mktemp -d "$RUNNER_TEMP/rsync.XXXXXXXX")"
-          curl -fsSL --retry 2 --max-time 60 https://download.samba.org/pub/rsync/src/rsync-3.5.2.tar.gz -o "$dependency/source.tar.gz"
-          printf '%s  %s\n' 'a10d591825251e070f74c98df3daad195def4ed81b4a2de16169026aea33f6c8' "$dependency/source.tar.gz" | sha256sum -c -
-          tar -xzf "$dependency/source.tar.gz" -C "$dependency"
-          (
-            cd "$dependency/rsync-3.5.2"
-            ./configure --disable-openssl --disable-xxhash --disable-zstd --disable-lz4 --with-included-popt --with-included-zlib > "$dependency/configure.log"
-            make -j2 rsync > "$dependency/build.log"
-          )
+          package='rsync_3.5.2-3ppa~noble1_amd64.deb'
+          curl -fsSL --retry 2 --max-time 60 "https://ppa.launchpadcontent.net/rsyncproject/rsync/ubuntu/pool/main/r/rsync/$package" -o "$dependency/$package"
+          printf '%s  %s\n' '4c9c6eb5f8bd4567d94d66db791d07af4dbc65f1d8fe8fb929c789a641bbead7' "$dependency/$package" | sha256sum -c -
+          dpkg-deb --extract "$dependency/$package" "$dependency/extracted"
           test ! -e /usr/local/bin/rsync
-          sudo -n install -m 0755 "$dependency/rsync-3.5.2/rsync" /usr/local/bin/rsync
+          sudo -n install -m 0755 "$dependency/extracted/usr/bin/rsync" /usr/local/bin/rsync
           /usr/local/bin/rsync --version
           rustup toolchain install 1.100.1 --profile minimal
           export CARGO_TARGET_DIR="$RUNNER_TEMP/native-files"
