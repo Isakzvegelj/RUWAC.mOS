@@ -1,331 +1,238 @@
-name: Mac engineering verification
+name: Verify profile and workspace continuity through bundle replacement
 
 on:
-  pull_request:
   push:
-    branches: [main]
-  workflow_dispatch:
-    inputs:
-      fedora_secret_service:
-        description: Run the Fedora Secret Service packaged-reader fixture
-        type: boolean
-        default: false
-      fedora_copr_version:
-        description: Run the Fedora COPR install and upgrade fixtures for this binary RPM version
-        type: string
-        default: ""
-      universal:
-        description: Verify both slices of the development archive on Apple silicon
-        type: boolean
-        default: false
-      universal_intel:
-        description: Verify both slices of the development archive on Intel
-        type: boolean
-        default: false
-      compatibility:
-        description: Build pinned historical engines and run coexistence checks
-        type: boolean
-        default: false
-      arm_runner:
-        description: GitHub-hosted Apple silicon macOS image
-        type: choice
-        default: macos-26
-        options:
-          - macos-26
-          - macos-15
-          - xcode-27
-      intel_runner:
-        description: GitHub-hosted Intel macOS image
-        type: choice
-        default: macos-15-intel
-        options:
-          - macos-15-intel
-          - macos-26-intel
-      arm_only:
-        description: Run just the Apple silicon native verification for a runner comparison
-        type: boolean
-        default: false
-      intel_only:
-        description: Run just the Intel native verification for a runner comparison
-        type: boolean
-        default: false
+    branches: [qualification/vmm-signed-profile-upgrade-20261203]
+    paths: [.github/workflows/verification.yml]
 
 permissions:
   contents: read
 
-concurrency:
-  # Preserve receipts for each published commit while canceling superseded PR runs.
-  group: mac-verification-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.sha }}
-  cancel-in-progress: true
-
 jobs:
-  public-source:
-    name: Public source checks
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
+  signed-profile:
+    name: Published signed bundle continuity (Intel)
+    runs-on: macos-15-intel
+    timeout-minutes: 14
     steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-      - name: Install pinned privacy and workflow validators
+      - name: Verify the released bundles and rehearse profile migration
+        shell: bash
         run: |
-          curl -fsSL --retry 3 https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz -o "$RUNNER_TEMP/gitleaks.tar.gz"
-          printf '551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  %s\n' "$RUNNER_TEMP/gitleaks.tar.gz" | sha256sum -c -
-          curl -fsSL --retry 3 https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz -o "$RUNNER_TEMP/actionlint.tar.gz"
-          printf '8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  %s\n' "$RUNNER_TEMP/actionlint.tar.gz" | sha256sum -c -
-          mkdir "$RUNNER_TEMP/validators"
-          tar -xzf "$RUNNER_TEMP/gitleaks.tar.gz" -C "$RUNNER_TEMP/validators" gitleaks
-          tar -xzf "$RUNNER_TEMP/actionlint.tar.gz" -C "$RUNNER_TEMP/validators" actionlint
-      - name: Verify public inventory, history and workflows
-        env:
-          EVENT_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
-        run: |
-          git diff --check HEAD^ HEAD
-          python3 -B scripts/test-package-verification.py
-          python3 -B scripts/test-install-verification.py
-          python3 -B scripts/public-files.py --tracked
-          python3 -B scripts/test-compatibility-engines.py
-          python3 -B scripts/privacy-check.py --outgoing "$EVENT_BASE"
-          RUWAC_GITLEAKS="$RUNNER_TEMP/validators/gitleaks" python3 -B scripts/test-privacy-check.py
-          "$RUNNER_TEMP/validators/actionlint" -shellcheck= -pyflakes=
-          "$RUNNER_TEMP/validators/gitleaks" dir . --config scripts/gitleaks.toml --no-banner --redact > "$RUNNER_TEMP/scan.log" 2>&1 || { echo 'Secret scan failed. Inspect privately.'; exit 1; }
-          "$RUNNER_TEMP/validators/gitleaks" git . --config scripts/gitleaks.toml --log-opts=--all --no-banner --redact > "$RUNNER_TEMP/history.log" 2>&1 || { echo 'Git history secret scan failed. Inspect privately.'; exit 1; }
+          set -euo pipefail
+          export PYTHONOPTIMIZE=0
+          test "$(uname -m)" = x86_64
+          test "$(sysctl -n machdep.cpu.vendor)" = GenuineIntel
+          work="$(mktemp -d "$RUNNER_TEMP/ruwac-profile.XXXXXXXX")"
+          repo=https://github.com/w3fans/RUWAC.mOS
+          fetch_bundle() {
+            local label="$1" tag="$2" commit="$3" version="$4" hash="$5"
+            test "$(git ls-remote --tags "$repo.git" "refs/tags/$tag" | cut -f 1)" = "$commit"
+            curl --fail --silent --show-error --location --retry 2 --max-time 120     "$repo/releases/download/$tag/RUWAC-macOS-$version.zip" -o "$work/$label.zip"
+            printf '%s  %s\n' "$hash" "$work/$label.zip" | shasum -a 256 -c -
+            ditto -x -k "$work/$label.zip" "$work/$label"
+            codesign --verify --deep --strict --all-architectures "$work/$label/RUWAC.app"
+            xcrun stapler validate "$work/$label/RUWAC.app"
+            spctl --assess --type execute "$work/$label/RUWAC.app"
+          }
+          fetch_bundle legacy v0.1.0 c3368f03509b0eef18b5ed11c42fd1db44ff6137 0.1.0 3f616d82ee2aa0c2b31f3c6cb2d072ad80af267d25ecd5c37a8df67523f62f17
+          fetch_bundle current v0.4.99m1 444f860813aef112c65c38ad3127361fa1d285be 0.4.99 a2275e9bff3426593f84cc4395f6c99b1bebb1fcebd07cfd5c0696c180f871a6
+          cat > "$work/launch.swift" <<'SWIFT'
+          import AppKit
+          import Foundation
 
-  fedora-copr:
-    name: Fedora ${{ matrix.fedora.release }} COPR ${{ matrix.transaction.operation }} (${{ matrix.transaction.scope }})
-    if: inputs.fedora_copr_version != ''
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        fedora:
-          - release: 44
-            image: quay.io/fedora/fedora@sha256:af29a17808b9054b871db988171f0c6c6186306d5817bc2e60c3d257564634e4
-            artifact_prefix: fedora-copr
-          - release: 45
-            image: quay.io/fedora/fedora@sha256:d4eed00dd63f7975730f283eecf48401025802f2f1f2c5f584b3c5340196b550
-            artifact_prefix: fedora45-copr
-        transaction:
-          - operation: install
-            scope: cli
-          - operation: upgrade
-            scope: cli
-          - operation: upgrade
-            scope: desktop
-    env:
-      FEDORA_IMAGE: ${{ matrix.fedora.image }}
-      FEDORA_RELEASE: ${{ matrix.fedora.release }}
-      EXPECTED_VERSION: ${{ inputs.fedora_copr_version }}
-      PACKAGE_SCOPE: ${{ matrix.transaction.scope }}
-      COPR_OPERATION: ${{ matrix.transaction.operation }}
-    steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
-        with:
-          persist-credentials: false
-      - name: Rehearse the signed COPR transaction in a disposable Fedora container
-        run: |
-          set -o pipefail
-          [[ "$EXPECTED_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && ( $PACKAGE_SCOPE == cli || $PACKAGE_SCOPE == desktop ) ]]
-          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          tar -cf - App/Resources/RemoteRUWACSetup.sh Tests/Fixtures/fedora-copr-install.sh \
-            Tests/Fixtures/fedora-copr-terminals.py Tests/Fixtures/protocol.py Tests/Fixtures/tui_startup.py \
-            Tests/Fixtures/primary/receiver.py |
-            docker run --rm -i --platform linux/amd64 -e RUWAC_DISPOSABLE_FEDORA=1 "$FEDORA_IMAGE" \
-              /bin/bash -ec 'cd /tmp; tar -xf -; bash Tests/Fixtures/fedora-copr-install.sh App/Resources/RemoteRUWACSetup.sh "$1" "$2" "$3" "$4"' \
-              fixture "$EXPECTED_VERSION" "$PACKAGE_SCOPE" "$COPR_OPERATION" "$FEDORA_RELEASE" > "$RUNNER_TEMP/copr-result.json"
-          python3 -B - <<'PY'
+          enum ProbeError: Error { case existingApp, wrongBundle, timedOut, childFailed, quitFailed }
+
+          func waitUntil(_ timeout: TimeInterval, _ ready: () -> Bool) -> Bool {
+              let deadline = ProcessInfo.processInfo.systemUptime + timeout
+              while !ready() {
+                  if ProcessInfo.processInfo.systemUptime >= deadline { return false }
+                  RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.1))
+              }
+              return true
+          }
+
+          func command(_ executable: String, _ arguments: [String]) throws {
+              let process = Process()
+              process.executableURL = URL(fileURLWithPath: executable)
+              process.arguments = arguments
+              try process.run()
+              process.waitUntilExit()
+              guard process.terminationStatus == 0 else { throw ProbeError.childFailed }
+          }
+
+          let app = URL(fileURLWithPath: CommandLine.arguments[1]).resolvingSymlinksInPath()
+          let stage = CommandLine.arguments[2]
+          let id = "com.pzb.ruwac.mac"
+          guard Bundle(url: app)?.bundleIdentifier == id else { throw ProbeError.wrongBundle }
+          func matching() -> NSRunningApplication? {
+              NSRunningApplication.runningApplications(withBundleIdentifier: id).first
+          }
+          guard matching() == nil else { throw ProbeError.existingApp }
+
+          func run() throws {
+              defer {
+                  if let appInstance = matching(), appInstance.bundleURL?.resolvingSymlinksInPath().path == app.path {
+                      _ = appInstance.terminate()
+                  }
+              }
+              var arguments = ["-n", "-a", app.path]
+              if stage == "upgrade" { arguments += ["--args", "--allow-workspace-control"] }
+              try command("/usr/bin/open", arguments)
+              guard waitUntil(20, { matching()?.isFinishedLaunching == true }),
+                    let instance = matching(), !instance.isTerminated else { throw ProbeError.timedOut }
+              guard instance.executableURL?.resolvingSymlinksInPath().path ==
+                    app.appendingPathComponent("Contents/MacOS/RUWAC").path else { throw ProbeError.wrongBundle }
+              try command("/usr/bin/python3", [CommandLine.arguments[3], stage])
+              guard instance.terminate(), waitUntil(12, { instance.isTerminated }) else { throw ProbeError.quitFailed }
+          }
+          try run()
+          SWIFT
+          cat > "$work/state.py" <<'PYTHON'
           import hashlib
           import json
           import os
           from pathlib import Path
+          import plistlib
+          import socket
+          import struct
           import subprocess
+          import sys
+          import time
 
-          receipt = Path(os.environ["RUNNER_TEMP"]) / "copr-result.json"
-          result = json.loads(receipt.read_bytes())
-          if (result.get("status") != "passed" or result.get("after") != os.environ["EXPECTED_VERSION"]
-                  or result.get("scope") != os.environ["PACKAGE_SCOPE"]
-                  or result.get("operation") != os.environ["COPR_OPERATION"]
-                  or result.get("distribution") != f"fedora-{os.environ['FEDORA_RELEASE']}-x86_64"):
-              raise SystemExit("Unexpected Fedora COPR result.")
-          result.update(
-              source_commit=os.environ["GITHUB_SHA"],
-              source_tree=subprocess.check_output(["git", "rev-parse", "HEAD^{tree}"], text=True).strip(),
-              source_archive_sha256=hashlib.sha256(subprocess.check_output(["git", "archive", "HEAD"])).hexdigest(),
-              image=os.environ["FEDORA_IMAGE"],
-              helper_sha256=hashlib.sha256(Path("App/Resources/RemoteRUWACSetup.sh").read_bytes()).hexdigest(),
-              driver_sha256=hashlib.sha256(Path("Tests/Fixtures/fedora-copr-install.sh").read_bytes()).hexdigest(),
-              terminal_fixture_sha256={
-                  name: hashlib.sha256(Path("Tests/Fixtures", name).read_bytes()).hexdigest()
-                  for name in ("fedora-copr-terminals.py", "primary/receiver.py", "protocol.py", "tui_startup.py")
-              },
-          )
-          receipt.write_text(json.dumps(result, indent=2) + "\n")
-          PY
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: ${{ matrix.fedora.artifact_prefix }}-${{ matrix.transaction.operation }}-${{ matrix.transaction.scope }}
-          path: ${{ runner.temp }}/copr-result.json
-          if-no-files-found: error
+          root = Path(__file__).parent
+          domain = "com.pzb.ruwac.mac"
+          profile_key = "mac-machines-v1"
+          catalog_key = "mac-saved-workspaces-v1"
+          legacy_profile = [{
+              "id": "B712D507-6CB0-477B-B524-B31CBDF566A1",
+              "name": "Upgrade fixture bookmark",
+              "host": "profile.invalid",
+              "user": "fixture",
+              "port": 2222,
+              "executable": "ruwac",
+          }]
+          profile_data = json.dumps(legacy_profile).encode()
+          view_id = "7D9700AD-11FF-46C9-B0F4-CDA00E1D97F8"
+          checkpoint = {
+              "id": "752C8581-EAA4-46EA-91E8-8B1CA55BDAE4",
+              "name": "Upgrade fixture checkpoint",
+              "tabs": [{"id": view_id, "kind": "machine", "title": "Fixture bookmark",
+                        "machine": legacy_profile[0]["id"]}],
+              "selected": view_id,
+          }
+          endpoint = f"/tmp/ruwac-macos-{os.geteuid()}/control.gui.sock"
 
-  fedora-secret-service:
-    name: Fedora 44 Secret Service reader
-    if: inputs.fedora_secret_service
-    runs-on: ubuntu-24.04
-    timeout-minutes: 12
-    env:
-      FEDORA_IMAGE: quay.io/fedora/fedora@sha256:af29a17808b9054b871db988171f0c6c6186306d5817bc2e60c3d257564634e4
-    steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
-        with:
-          persist-credentials: false
-      - name: Exercise the packaged reader against an isolated generated keyring
-        run: |
-          set -o pipefail
-          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          tar -cf - App/Resources/RemminaCredential.py Tests/Fixtures/fedora-secret-service-container.sh |
-            docker run --rm -i --platform linux/amd64 -e RUWAC_DISPOSABLE_FEDORA=1 "$FEDORA_IMAGE" \
-              /bin/bash -ec 'cd /tmp; tar -xf -; bash Tests/Fixtures/fedora-secret-service-container.sh App/Resources/RemminaCredential.py' \
-              > "$RUNNER_TEMP/secret-service.json"
-          python3 -B - <<'PYTHON'
-          import hashlib
-          import json
-          import os
+          def preferences():
+              raw = subprocess.check_output(["/usr/bin/defaults", "export", domain, "-"], timeout=8)
+              return plistlib.loads(raw)
+
+          def set_bytes(key, value):
+              subprocess.run(["/usr/bin/defaults", "write", domain, key, "-data", value.hex()],
+                             timeout=8, check=True)
+
+          def request(method, **params):
+              payload = json.dumps({"version": 0, "id": "continuity", "method": method, "params": params}).encode()
+              with socket.socket(socket.AF_UNIX) as connection:
+                  connection.settimeout(4)
+                  connection.connect(endpoint)
+                  connection.sendall(struct.pack(">I", len(payload)) + payload)
+                  with connection.makefile("rb") as stream:
+                      count, = struct.unpack(">I", stream.read(4))
+                      assert 0 < count <= 1_048_576
+                      response = json.loads(stream.read(count))
+              assert response["version"] == 0 and response["id"] == "continuity", "wrong GUI reply"
+              assert "result" in response, f"GUI rejected {method}"
+              return response["result"]
+
+          def await_view():
+              deadline = time.monotonic() + 15
+              wanted = "view_" + view_id.replace("-", "").lower()
+              while time.monotonic() < deadline:
+                  try:
+                      row = request("workspace.list")
+                  except (FileNotFoundError, ConnectionRefusedError):
+                      time.sleep(0.1)
+                      continue
+                  if any(view["id"] == wanted and view["kind"] == "workspace" for view in row["views"]):
+                      return
+                  time.sleep(0.1)
+              raise RuntimeError("The signed GUI did not restore the expected workspace view")
+
+          def verify_profile():
+              rows = request("host.list", query=legacy_profile[0]["name"], protocol="SSH")["endpoints"]
+              assert len(rows) == 1, "The signed app did not load exactly one legacy bookmark"
+              assert (rows[0]["name"], rows[0]["server"], rows[0]["username"]) == (
+                  legacy_profile[0]["name"], "profile.invalid:2222", "fixture"), "Legacy endpoint values changed"
+
+          stage = sys.argv[1]
+          if stage == "seed":
+              assert not Path(endpoint).exists(), "Workspace runtime was already active"
+              assert subprocess.run(["/usr/bin/defaults", "read", domain], capture_output=True,
+                                    timeout=8).returncode != 0, "App preference domain already exists"
+              set_bytes(profile_key, profile_data)
+          elif stage == "seed-checkpoint":
+              assert preferences()[profile_key] == profile_data
+              set_bytes("mac-primary-workspace-v1", json.dumps(checkpoint).encode())
+          elif stage in {"legacy", "rollback"}:
+              data = preferences()
+              assert data[profile_key] == profile_data, "Legacy bookmark bytes changed"
+              if stage == "rollback":
+                  expected = json.loads((root / "workspace.json").read_bytes())
+                  assert len(json.loads(data[catalog_key])) == 1
+                  assert json.loads(data[catalog_key])[0]["name"] == expected["name"]
+          else:
+              assert stage in {"upgrade", "reinstall"}, "Unexpected qualification phase"
+              await_view()
+              verify_profile()
+              if stage == "upgrade":
+                  saved = request("workspace.save", name="Signed upgrade fixture")
+                  assert saved["tabs"] == 1 and saved["terminal_sessions"] == 0
+                  (root / "workspace.json").write_text(json.dumps(saved))
+              else:
+                  saved = json.loads((root / "workspace.json").read_bytes())
+                  assert request("workspace.saved")["saved_workspaces"] == [saved], "Saved workspace did not survive rollback"
+          print(f"Verified {stage}", flush=True)
+          PYTHON
+          xcrun swiftc "$work/launch.swift" -o "$work/launch"
+          app="$work/RUWAC.app"
+          stage() {
+            local label="$1" phase="$2" expected="$3"
+            test ! -e "$app"
+            ditto "$work/$label/RUWAC.app" "$app"
+            printf '%s  %s\n' "$expected" "$app/Contents/MacOS/RUWAC" | shasum -a 256 -c -
+            "$work/launch" "$app" "$phase" "$work/state.py"
+            mv "$app" "$work/$phase-completed.app"
+          }
+          previous=8bf651e824490e6b1fb574e129e88865033cb44b5dabdd5ed7ef7ede2ae224d2
+          current=a25979c79982514a4625b445196602584da861f55a8016978cae67fb0896cc8b
+          python3 -B "$work/state.py" seed
+          stage legacy legacy "$previous"
+          python3 -B "$work/state.py" seed-checkpoint
+          stage current upgrade "$current"
+          stage legacy rollback "$previous"
+          stage current reinstall "$current"
+          python3 -B - "$work" <<'PYTHON'
+          import hashlib, json, os, subprocess, sys
           from pathlib import Path
-          import subprocess
-
-          receipt = Path(os.environ["RUNNER_TEMP"]) / "secret-service.json"
-          result = json.loads(receipt.read_bytes())
-          if result.get("status") != "passed" or not result.get("private_runtime_bus"):
-              raise SystemExit("Unexpected Secret Service result.")
-          result.update(
-              source_commit=os.environ["GITHUB_SHA"],
-              source_tree=subprocess.check_output(["git", "rev-parse", "HEAD^{tree}"], text=True).strip(),
-              image=os.environ["FEDORA_IMAGE"],
-              helper_sha256=hashlib.sha256(Path("App/Resources/RemminaCredential.py").read_bytes()).hexdigest(),
-              driver_sha256=hashlib.sha256(Path("Tests/Fixtures/fedora-secret-service-container.sh").read_bytes()).hexdigest(),
-          )
-          receipt.write_text(json.dumps(result, indent=2) + "\n")
+          work = Path(sys.argv[1])
+          digest = lambda path: hashlib.sha256(path.read_bytes()).hexdigest()
+          receipt = {
+              "result": "passed",
+              "architecture": os.uname().machine,
+              "macos_version": subprocess.check_output(["sw_vers", "-productVersion"], text=True).strip(),
+              "macos_build": subprocess.check_output(["sw_vers", "-buildVersion"], text=True).strip(),
+              "old_archive_sha256": digest(work / "legacy.zip"),
+              "current_archive_sha256": digest(work / "current.zip"),
+              "old_executable_sha256": digest(work / "legacy-completed.app/Contents/MacOS/RUWAC"),
+              "current_executable_sha256": digest(work / "reinstall-completed.app/Contents/MacOS/RUWAC"),
+              "phases": ["legacy", "upgrade", "rollback", "reinstall"],
+              "legacy_bookmark_loaded_by_upgraded_app": True,
+              "seeded_current_workspace_restored": True,
+              "native_saved_workspace_survived_rollback": True,
+          }
+          Path(os.environ["RUNNER_TEMP"], "profile-continuity.json").write_text(json.dumps(receipt, indent=2) + "\n")
           PYTHON
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: fedora-secret-service
-          path: ${{ runner.temp }}/secret-service.json
+          name: profile-continuity
+          path: ${{ runner.temp }}/profile-continuity.json
           if-no-files-found: error
-
-  native:
-    if: inputs.fedora_copr_version == '' && !inputs.fedora_secret_service
-    name: macOS verification (${{ matrix.architecture }})
-    strategy:
-      fail-fast: false
-      matrix:
-        architecture: ${{ fromJSON(inputs.arm_only && !inputs.intel_only && '["arm64"]' ||
-          inputs.intel_only && !inputs.arm_only && '["x86_64"]' || '["arm64","x86_64"]') }}
-    runs-on: ${{ matrix.architecture == 'arm64' &&
-      (inputs.arm_runner == 'xcode-27' && 'xcode-27' || inputs.arm_runner == 'macos-15' && 'macos-15' || 'macos-26') ||
-      (inputs.intel_runner == 'macos-26-intel' && 'macos-26-intel' || 'macos-15-intel') }}
-    # Cold Intel builds reached Xcode tests at minute 36 in CI.
-    timeout-minutes: ${{ matrix.architecture == 'x86_64' && (inputs.universal_intel && 120 || 90) || (inputs.universal && 75 || 50) }}
-    steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
-        with:
-          persist-credentials: false
-          fetch-depth: ${{ inputs.compatibility && '0' || '1' }}
-      - name: Select Xcode 26.3 on macOS 15
-        if: (matrix.architecture == 'x86_64' && inputs.intel_runner != 'macos-26-intel') ||
-          (matrix.architecture == 'arm64' && inputs.arm_runner == 'macos-15')
-        run: |
-          developer_dir=/Applications/Xcode_26.3.app/Contents/Developer
-          test -x "$developer_dir/usr/bin/xcodebuild"
-          DEVELOPER_DIR="$developer_dir" xcodebuild -version
-          printf 'DEVELOPER_DIR=%s\n' "$developer_dir" >> "$GITHUB_ENV"
-      - name: Install native build tools
-        env:
-          HOMEBREW_NO_AUTO_UPDATE: 1
-        run: |
-          sw_vers
-          brew install xcodegen rsync
-          printf '%s/bin\n' "$(brew --prefix rsync)" >> "$GITHUB_PATH"
-          xcodebuild -downloadComponent MetalToolchain
-          rustup toolchain install stable --profile minimal --component clippy --component rustfmt
-          rustup default stable
-      - name: Install the complementary Rust target for the universal archive
-        if: (matrix.architecture == 'arm64' && inputs.universal) || (matrix.architecture == 'x86_64' && inputs.universal_intel)
-        env:
-          CROSS_TARGET: ${{ matrix.architecture == 'arm64' && 'x86_64-apple-darwin' || 'aarch64-apple-darwin' }}
-        run: rustup target add "$CROSS_TARGET"
-      - name: Build historical routing fixtures
-        id: compatibility_build
-        if: inputs.compatibility
-        run: python3 -B scripts/build-compatibility-engines.py "$RUNNER_TEMP/compatibility"
-      - name: Run native verification
-        id: native_verify
-        env:
-          EXPECTED_ARCH: ${{ matrix.architecture }}
-          COMPATIBILITY: ${{ inputs.compatibility }}
-          UNIVERSAL: ${{ (matrix.architecture == 'arm64' && inputs.universal) || (matrix.architecture == 'x86_64' && inputs.universal_intel) }}
-        run: |
-          options=()
-          if [[ "$UNIVERSAL" == true ]]; then
-            options+=(--universal)
-          fi
-          if [[ "$COMPATIBILITY" == true ]]; then
-            options+=(--older-engine "$RUNNER_TEMP/compatibility/older-engine/ruwac")
-            options+=(--previous-engine "$RUNNER_TEMP/compatibility/previous-engine/ruwac")
-          fi
-          python3 -B scripts/verify-macos.py "$RUNNER_TEMP/verification" --expect-arch "$EXPECTED_ARCH" --lint --show-failures "${options[@]}"
-      - name: Record the sanitized verification receipt in the job log
-        id: log_verification
-        if: ${{ !cancelled() && (steps.native_verify.outcome == 'success' || steps.native_verify.outcome == 'failure') }}
-        env:
-          EXPECTED_ARCH: ${{ matrix.architecture }}
-        run: python3 -B scripts/log-native-receipt.py "$RUNNER_TEMP/verification/receipt.json" "$GITHUB_SHA" "$EXPECTED_ARCH"
-      - name: Upload the verification receipt
-        id: upload_verification
-        continue-on-error: true
-        if: ${{ !cancelled() && steps.log_verification.outcome == 'success' }}
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: verification-${{ matrix.architecture }}
-          path: ${{ runner.temp }}/verification/receipt.json
-          if-no-files-found: error
-      - name: Retry the verification receipt upload
-        if: ${{ !cancelled() && steps.upload_verification.outcome == 'failure' }}
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: verification-${{ matrix.architecture }}-retry
-          path: ${{ runner.temp }}/verification/receipt.json
-          if-no-files-found: error
-
-      - name: Upload historical engine provenance
-        if: ${{ !cancelled() && inputs.compatibility && steps.compatibility_build.outcome == 'success' }}
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: compatibility-${{ matrix.architecture }}
-          path: ${{ runner.temp }}/compatibility/compatibility.json
-          if-no-files-found: error
-
-  advisories:
-    name: Dependency advisories
-    runs-on: ubuntu-24.04
-    timeout-minutes: 25
-    steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
-        with:
-          persist-credentials: false
-      - run: python3 -B scripts/check-rdp-vendor.py
-      - name: Scan the locked Swift packages for advisories
-        run: |
-          curl -fsSL --retry 3 https://github.com/google/osv-scanner/releases/download/v2.7.1/osv-scanner_linux_amd64 -o "$RUNNER_TEMP/osv-scanner"
-          printf 'fb7dab19a8bd9bbe5c3189f09d4b7ee1820c9553a23bac202648a56efd2f6ee8  %s\n' "$RUNNER_TEMP/osv-scanner" | sha256sum -c -
-          chmod 700 "$RUNNER_TEMP/osv-scanner"
-          sha256sum Package.resolved
-          "$RUNNER_TEMP/osv-scanner" scan source --lockfile=Package.resolved --all-packages
-      - run: cargo install cargo-audit --version 0.22.2 --locked --root "$RUNNER_TEMP/audit"
-      - run: |
-          failed=0
-          for lockfile in NativeEngine/Cargo.lock NativeFiles/Cargo.lock NativeRDP/Cargo.lock; do
-            "$RUNNER_TEMP/audit/bin/cargo-audit" audit --file "$lockfile" || failed=1
-          done
-          exit "$failed"
