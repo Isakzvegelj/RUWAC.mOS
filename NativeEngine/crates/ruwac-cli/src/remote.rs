@@ -190,6 +190,20 @@ impl Remote {
         Ok(reply)
     }
 
+    pub fn update_check(&self) -> io::Result<Value> {
+        if self.update_status()?["result"]["manual_check"] != true {
+            return Err(io::Error::other(
+                "the SSH endpoint does not support a read-only Fedora package check",
+            ));
+        }
+        let reply = self.exchange(&["update", "check", "--json"], Vec::new())?;
+        if reply["version"] != 0 || reply.get("error").is_some() {
+            return Err(io::Error::other("remote Fedora package check rejected"));
+        }
+        crate::engine::checked_update_packages(&reply["result"])?;
+        Ok(reply)
+    }
+
     pub fn update_apply(&self) -> io::Result<()> {
         if self.update_status()?["result"]["manual_apply"] != true {
             return Err(io::Error::other(

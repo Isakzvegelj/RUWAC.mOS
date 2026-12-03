@@ -31,6 +31,8 @@ with Path(os.environ["RUWAC_FIXTURE_SSH_LOG"]).open("a") as log:
 words = shlex.split(arguments[-1])
 if words[1:] == ["update", "status", "--json"]:
     print(os.environ["RUWAC_FIXTURE_SSH_STATUS"])
+elif words[1:] == ["update", "check", "--json"]:
+    print(os.environ["RUWAC_FIXTURE_SSH_CHECK"])
 elif words[1:] == ["update", "apply"]:
     sys.exit(int(os.environ["RUWAC_FIXTURE_SSH_EXIT"]))
 else:
@@ -41,11 +43,12 @@ else:
                    RUWAC_FIXTURE_SSH_LOG=str(calls))
         target = ["--host", "fixture", "--remote-binary", "/usr/local/ruwac's helper"]
 
-        def launch(*args, state=None, code=0):
+        def launch(*args, state=None, listing=None, code=0):
             calls.write_text("")
             process = subprocess.run(
                 [binary, *args], capture_output=True, text=True, timeout=15,
                 env=dict(env, RUWAC_FIXTURE_SSH_STATUS=json.dumps(state),
+                         RUWAC_FIXTURE_SSH_CHECK=json.dumps(listing),
                          RUWAC_FIXTURE_SSH_EXIT=str(code)),
             )
             requests = [json.loads(line) for line in calls.read_text().splitlines()]
@@ -57,7 +60,7 @@ else:
             return process, [(request[0], shlex.split(request[-1])[1:]) for request in requests]
 
         status = {"version": 0, "result": {"automatic": False, "manual_apply": True,
-                                           "installed_rpm": "0.6.5-1.fc44.x86_64"}}
+                                           "manual_check": True, "installed_rpm": "0.6.5-1.fc44.x86_64"}}
         observe = ("-T", ["update", "status", "--json"])
         transact = ("-tt", ["update", "apply"])
         result, requests = launch(*target, "update", "status", "--json", state=status)
@@ -76,6 +79,26 @@ else:
                        {"version": 0, "result": {"manual_apply": True}}):
             result, requests = launch(*target, "update", "apply", state=report)
             assert result.returncode != 0 and "status rejected" in result.stderr and requests == [observe]
+        check = ("-T", ["update", "check", "--json"])
+        available = {"version": 0, "result": {"packages": {"ruwac": "0.6.6-1.fc44"}}}
+        result, requests = launch(*target, "update", "check", "--json", state=status, listing=available)
+        assert result.returncode == 0 and json.loads(result.stdout) == available and requests == [observe, check]
+        result, requests = launch(*target, "update", "check", state=status, listing=available)
+        assert result.returncode == 0 and "ruwac 0.6.6-1.fc44" in result.stdout and requests == [observe, check]
+        result, requests = launch(*target, "update", "check", state=status,
+                                  listing={"version": 0, "result": {"packages": {}}})
+        assert result.returncode == 0 and "no newer" in result.stdout and requests == [observe, check]
+
+        old = {"version": 0, "result": {"automatic": False, "manual_apply": True}}
+        result, requests = launch(*target, "update", "check", state=old, listing=available)
+        assert result.returncode != 0 and "does not support" in result.stderr and requests == [observe]
+        for packages in ({"unrelated-package": "0.6.6-1.fc44"}, {"ruwac": "6\x1b[2J"},
+                         {"ruwac": ""}, {"ruwac": 6}, []):
+            result, requests = launch(*target, "update", "check", "--json", state=status,
+                                      listing={"version": 0, "result": {"packages": packages}})
+            assert result.returncode != 0 and "invalid Fedora package result" in result.stderr
+            assert not result.stdout and requests == [observe, check]
+
         for args, diagnostic in (
             ([*target, "--socket", str(root / "fixture.sock"), "update", "apply"], "omit --socket"),
             ([*target, "update", "apply", "--graphical"], "remote package update:"),
@@ -83,7 +106,7 @@ else:
         ):
             result, requests = launch(*args)
             assert result.returncode != 0 and diagnostic in result.stderr and not requests
-    print("Verified remote read-only status, capability gating, PTY-bound apply and failure propagation.")
+    print("Verified remote status, read-only check, capability gating, PTY-bound apply and failure propagation.")
 
 
 if __name__ == "__main__":
