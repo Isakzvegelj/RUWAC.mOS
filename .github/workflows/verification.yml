@@ -76,12 +76,12 @@ jobs:
               guard process.terminationStatus == 0 else { throw ProbeError.launchCommandFailed }
               var selected: NSRunningApplication?
               guard waitUntil(timeout: 20, {
-                  selected = observed().first { $0.bundleURL?.resolvingSymlinksInPath() == appURL }
+                  selected = observed().first { $0.bundleURL?.resolvingSymlinksInPath().path == appURL.path }
                   return selected?.isFinishedLaunching == true
               }), let running = selected, !running.isTerminated else {
                   throw ProbeError.launchTimedOut
               }
-              guard running.executableURL?.resolvingSymlinksInPath() == target else {
+              guard running.executableURL?.resolvingSymlinksInPath().path == target.path else {
                   throw ProbeError.unexpectedExecutable
               }
               guard running.terminate(), waitUntil(timeout: 12, { running.isTerminated }) else {
@@ -93,7 +93,7 @@ jobs:
           guard observed().isEmpty else { throw ProbeError.preexistingApp }
           func run() throws {
               defer {
-                  for instance in observed() where instance.bundleURL?.resolvingSymlinksInPath() == appURL {
+                  for instance in observed() where instance.bundleURL?.resolvingSymlinksInPath().path == appURL.path {
                       _ = instance.terminate()
                   }
               }
