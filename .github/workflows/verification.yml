@@ -35,9 +35,12 @@ jobs:
           ditto -x -k "$work/published.zip" "$work/archive"
           app="$work/archive/RUWAC.app"
           bash Distribution/package-app.sh "$app" "$work/repacked" --distribution
-          bash -s -- "$app" "$work/repacked" --distribution <<'BOUND'
+          sed '/^suffix=/,$d' Distribution/package-app.sh > "$work/packager-functions.sh"
+          grep -q '^check_macos_deployment()' "$work/packager-functions.sh"
+          PROBE_FUNCTIONS="$work/packager-functions.sh" bash -s -- "$app" "$work/repacked" --distribution <<'BOUND'
           set -euo pipefail
-          source <(sed '/^suffix=/,$d' Distribution/package-app.sh)
+          source "$PROBE_FUNCTIONS"
+          declare -F check_macos_deployment >/dev/null
           target="$1/Contents/Helpers/ruwac-macos-rdp"
           for architecture in arm64 x86_64; do
             check_macos_deployment "$target" "$architecture" 14.0
