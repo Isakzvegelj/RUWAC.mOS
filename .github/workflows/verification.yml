@@ -3,7 +3,7 @@ name: Mac engineering verification
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, qualification/vmm-signed-install-20261203]
   workflow_dispatch:
     inputs:
       fedora_secret_service:
@@ -60,6 +60,7 @@ concurrency:
 
 jobs:
   public-source:
+    if: github.ref_name != 'qualification/vmm-signed-install-20261203'
     name: Public source checks
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -215,7 +216,7 @@ jobs:
           if-no-files-found: error
 
   native:
-    if: inputs.fedora_copr_version == '' && !inputs.fedora_secret_service
+    if: inputs.fedora_copr_version == '' && !inputs.fedora_secret_service && github.ref_name != 'qualification/vmm-signed-install-20261203'
     name: macOS verification (${{ matrix.architecture }})
     strategy:
       fail-fast: false
@@ -307,6 +308,7 @@ jobs:
           if-no-files-found: error
 
   advisories:
+    if: github.ref_name != 'qualification/vmm-signed-install-20261203'
     name: Dependency advisories
     runs-on: ubuntu-24.04
     timeout-minutes: 25
@@ -329,3 +331,80 @@ jobs:
             "$RUNNER_TEMP/audit/bin/cargo-audit" audit --file "$lockfile" || failed=1
           done
           exit "$failed"
+
+  signed-install:
+    if: github.ref_name == 'qualification/vmm-signed-install-20261203'
+    name: Published signed install (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm64
+            runner: macos-26
+          - arch: x86_64
+            runner: macos-15-intel
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    env:
+      RELEASE_SOURCE: 444f860813aef112c65c38ad3127361fa1d285be
+      RELEASE_SHA256: a2275e9bff3426593f84cc4395f6c99b1bebb1fcebd07cfd5c0696c180f871a6
+      EXPECTED_ARCH: ${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+      - name: Validate published archives and rehearse install, upgrade and rollback
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = "$EXPECTED_ARCH"
+          work="$(mktemp -d "$RUNNER_TEMP/ruwac-signed.XXXXXXXX")"
+          public_repo=https://github.com/w3fans/RUWAC.mOS
+          git fetch --no-tags "$public_repo.git" refs/tags/v0.4.99m1:refs/tags/v0.4.99m1
+          test "$(git rev-parse 'refs/tags/v0.4.99m1^{commit}')" = "$RELEASE_SOURCE"
+          for entry in v0.1.0/RUWAC-macOS-0.1.0.zip v0.4.99m1/RUWAC-macOS-0.4.99.zip; do
+            curl --fail --silent --show-error --location --retry 2 --max-time 120 \
+              "$public_repo/releases/download/$entry" -o "$work/${entry##*/}"
+          done
+          python3 -B Distribution/verify-install.py \
+            --candidate "$work/RUWAC-macOS-0.4.99.zip" --candidate-sha256 "$RELEASE_SHA256" \
+            --previous "$work/RUWAC-macOS-0.1.0.zip" --port-version 0.4.99m1 \
+            --source-commit "$RELEASE_SOURCE" --previous-release-build 36 \
+            --output "$work/receipt" --brew "$(command -v brew)"
+          python3 -B - "$work/receipt" <<'PY'
+          import hashlib
+          import json
+          import os
+          from pathlib import Path
+          import runpy
+          import sys
+
+          folder = Path(sys.argv[1])
+          data = (folder / "receipt.json").read_bytes()
+          receipt = json.loads(data)
+          assert receipt["result"] == "passed" and receipt["mode"] == "homebrew"
+          assert receipt["architecture"] == os.environ["EXPECTED_ARCH"]
+          log = (folder / "install.log").read_bytes()
+          verifier = runpy.run_path("Distribution/verify-install.py")
+          assert hashlib.sha256(log).hexdigest() == receipt["install_log_sha256"]
+          marker = (verifier["rehearsal_result_line"](receipt) + "\n").encode()
+          assert log.endswith(marker)
+          assert hashlib.sha256(log[:-len(marker)]).hexdigest() == receipt["install_transcript_sha256"]
+          assert receipt["release_ref"]["commit"] == os.environ["RELEASE_SOURCE"]
+          assert receipt["release_ref"]["public"] is True
+          assert receipt["candidate_archive"]["archive_sha256"] == os.environ["RELEASE_SHA256"]
+          summary = {k: receipt[k] for k in ("architecture", "macos", "macos_build", "homebrew",
+                     "release_ref", "candidate_archive", "previous_archive", "port_version",
+                     "verifier_sha256", "previous_release_build", "install_transcript_sha256", "install_log_sha256")}
+          summary["receipt_sha256"] = hashlib.sha256(data).hexdigest()
+          summary["rehearsal_stages"] = {stage: receipt[stage] for stage in (
+              "fresh_install", "previous_install", "upgrade", "rollback"
+          )}
+          output = Path(os.environ["RUNNER_TEMP"]) / "qualification-summary.json"
+          output.write_text(json.dumps(summary, indent=2) + "\n")
+          PY
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: signed-install-${{ matrix.arch }}
+          path: ${{ runner.temp }}/qualification-summary.json
+          if-no-files-found: error
