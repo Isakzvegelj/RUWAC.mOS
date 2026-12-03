@@ -175,6 +175,9 @@ def main():
                 refused = subprocess.run(attach_args + ['--pane', tui_other['pane'], '--window', window_c['window'], '--viewer'],
                                          capture_output=True, env=env, timeout=10)
                 assert refused.returncode != 0 and b'selected window' in refused.stderr
+                refused = subprocess.run(attach_args + ['--pane', tui_other['pane']],
+                                         capture_output=True, env=env, timeout=10)
+                assert refused.returncode != 0 and b'requires --viewer' in refused.stderr
                 terminals = []
                 output = [bytearray() for _ in range(3)]
 

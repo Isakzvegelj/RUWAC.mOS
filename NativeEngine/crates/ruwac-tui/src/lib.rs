@@ -2075,6 +2075,13 @@ pub fn attach_target(
             ));
         }
     }
+    let shared_sizing_error = "Exact pane attachment on a shared-sizing session requires --viewer";
+    if pane.is_some()
+        && !viewer
+        && call(&mut s, "session.size", json!({"session":session}))?["policy"] != "controller_owned"
+    {
+        return Err(io::Error::other(shared_sizing_error));
+    }
     // The native workspace needs the final frame and persistent daemon history.
     // An ordinary TUI still uses the alternate screen and retires completed panes.
     let keep_ended = window.is_none() && !viewer
@@ -2099,9 +2106,7 @@ pub fn attach_target(
     let desktop_sizing = attached["size_policy"] == "controller_owned"
         && std::env::var("RUWAC_DESKTOP_SIZING").as_deref() == Ok("1");
     if pane.is_some() && attached["size_role"] != "viewer" {
-        return Err(io::Error::other(
-            "Exact pane attachment on a shared-sizing session requires --viewer",
-        ));
+        return Err(io::Error::other(shared_sizing_error));
     }
     if let Some(window) = target_window {
         call(&mut s, "window.select", json!({"window":window}))?;
