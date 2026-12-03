@@ -1,6 +1,9 @@
 name: Rehearse a published signed Homebrew installation
 
 on:
+  push:
+    branches: [readiness/published-intel-rollback-20261203]
+    paths: [.github/workflows/published-install-verification.yml]
   pull_request:
     paths:
       - .github/workflows/published-install-verification.yml
@@ -37,7 +40,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        arch: ${{ fromJSON(github.event_name == 'pull_request' && '["arm64"]' ||
+        arch: ${{ fromJSON(github.event_name == 'push' && '["x86_64"]' ||
+          github.event_name == 'pull_request' && '["arm64"]' ||
           inputs.architecture == 'arm64' && '["arm64"]' ||
           inputs.architecture == 'x86_64' && '["x86_64"]' || '["arm64","x86_64"]') }}
     runs-on: ${{ matrix.arch == 'arm64' && 'macos-26' || 'macos-15-intel' }}
