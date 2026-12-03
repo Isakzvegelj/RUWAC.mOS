@@ -104,13 +104,16 @@ class InstallVerificationTests(unittest.TestCase):
         checksum = hashlib.sha256(helper.read_bytes()).hexdigest()
 
         def run(*command):
-            self.assertEqual(command, ("/usr/bin/arch", "-x86_64", helper, "--version"))
-            return "RUWAC 0.4.95"
+            self.assertEqual(command[:-1], ("/usr/bin/arch", "-x86_64", helper))
+            return {"--version": "RUWAC 0.4.95", "--port-version": "0.4.95m2"}[command[-1]]
 
         self.assertEqual(install.check_installed_cli(app, checksum, "0.4.95m2", "x86_64", run),
-                         {"architecture": "x86_64", "version": "RUWAC 0.4.95", "sha256": checksum})
+                         {"architecture": "x86_64", "version": "RUWAC 0.4.95",
+                          "port_version": "0.4.95m2", "sha256": checksum})
         with self.assertRaisesRegex(ValueError, "different Fedora product version"):
             install.check_installed_cli(app, checksum, "0.4.96m1", "x86_64", run)
+        with self.assertRaisesRegex(ValueError, "different Mac port version"):
+            install.check_installed_cli(app, checksum, "0.4.95m1", "x86_64", run)
         helper.write_bytes(b"replaced executable")
         with self.assertRaisesRegex(ValueError, "bytes differ"):
             install.check_installed_cli(app, checksum, "0.4.95m2", "x86_64", run)
@@ -230,7 +233,8 @@ class InstallVerificationTests(unittest.TestCase):
                 "previous_archive": {"archive_sha256": install.PUBLISHED_SHA, "version": "0.1.0", "build": 1,
                                      "bundle_files": dict.fromkeys((install.PLIST, install.MAIN), "4" * 64)},
             }
-            native = {"architecture": architecture, "version": "RUWAC 0.4.95", "sha256": helper_sha}
+            native = {"architecture": architecture, "version": "RUWAC 0.4.95",
+                      "port_version": port, "sha256": helper_sha}
             for stage, build in (("fresh_install", 36), ("upgrade", 36), ("previous_install", 1), ("rollback", 1)):
                 current[stage] = {"result": "passed", "build": build, "team": "FIXTURE123"}
                 if build == 36:
@@ -267,6 +271,7 @@ class InstallVerificationTests(unittest.TestCase):
             (("release_ref", "commit"), "5" * 40, "source commit"),
             (("candidate_archive", "archive_sha256"), "5" * 64, "archive digests"),
             (("candidate_archive", "bundle_files", install.MAIN), "5" * 64, "archive manifest"),
+            (("upgrade", "native_cli", "port_version"), "0.4.95m1", "CLI evidence"),
             (("upgrade", "native_cli", "sha256"), "5" * 64, "CLI evidence"),
             (("rollback", "result"), "failed", "rollback"),
             (("upgrade", "hardened_runtime"), False, "hardened runtime"),

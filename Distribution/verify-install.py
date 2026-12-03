@@ -168,8 +168,11 @@ def check_installed_cli(app, expected_sha, port, architecture, run):
     observed_version = run("/usr/bin/arch", f"-{architecture}", helper, "--version")
     require(observed_version == f"RUWAC {port.split('m')[0]}",
             "The installed CLI reports a different Fedora product version.")
+    observed_port = run("/usr/bin/arch", f"-{architecture}", helper, "--port-version")
+    require(observed_port == port, "The installed CLI reports a different Mac port version.")
     require(file_digest(helper) == expected_sha, "Installed CLI bytes differ from the qualified archive.")
-    return {"architecture": architecture, "version": observed_version, "sha256": expected_sha}
+    return {"architecture": architecture, "version": observed_version,
+            "port_version": observed_port, "sha256": expected_sha}
 
 
 def check_signature_team(app, production, run):
@@ -363,7 +366,7 @@ def compare_install_receipts(arm64, intel, commit, archive_sha):
         require(all(record[stage].get("hardened_runtime") is True for stage in ("fresh_install", "upgrade")),
                 f"{architecture} installed hardened runtime evidence is missing.")
         expected_cli = {"architecture": architecture, "version": f"RUWAC {port.split('m')[0]}",
-                        "sha256": candidate["bundle_files"][ENGINE]}
+                        "port_version": port, "sha256": candidate["bundle_files"][ENGINE]}
         require(all(record[stage]["native_cli"] == expected_cli for stage in ("fresh_install", "upgrade")),
                 f"{architecture} installed CLI evidence differs from the approved ZIP.")
         require(record["macos"] and record["macos_build"], f"{architecture} macOS identity is missing.")
