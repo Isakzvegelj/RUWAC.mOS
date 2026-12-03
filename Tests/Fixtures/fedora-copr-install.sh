@@ -142,6 +142,28 @@ else
     start_daemon
     [[ $(daemon_pid < "$scratch/health.json") =~ ^[1-9][0-9]*$ ]]
 fi
+update_inventory_verified=false
+if [[ $operation == install && $(printf '%s\n' 0.6.6 "$expected" | sort -V | head -n 1) == 0.6.6 ]]; then
+    stage=unprivileged-update-inventory
+    before_rpmdb=$(rpm -qa --qf '%{NEVRA}\n' | sort | sha256sum)
+    update_state=/var/lib/ruwac/package-update.json
+    before_update_state=$(if [[ -f $update_state ]]; then sha256sum "$update_state"; fi)
+    runuser -u fixture -- env XDG_RUNTIME_DIR="$scratch" /usr/bin/ruwac update status --json > "$scratch/update-status.json"
+    runuser -u fixture -- env XDG_RUNTIME_DIR="$scratch" /usr/bin/ruwac update check --json > "$scratch/update-check.json"
+    python3 - "$scratch/update-status.json" "$scratch/update-check.json" <<'PYTHON'
+import json
+from pathlib import Path
+import sys
+status, check = [json.loads(Path(path).read_bytes()) for path in sys.argv[1:]]
+assert status["version"] == check["version"] == 0
+assert status["result"]["manual_check"] is True
+assert status["result"]["manual_apply"] is True
+assert check["result"]["packages"] == {}
+PYTHON
+    [[ $(rpm -qa --qf '%{NEVRA}\n' | sort | sha256sum) == "$before_rpmdb" ]]
+    [[ $(if [[ -f $update_state ]]; then sha256sum "$update_state"; fi) == "$before_update_state" ]]
+    update_inventory_verified=true
+fi
 stage=protected-current-query
 protect_dnf_state
 current=$(runuser -u fixture -- /bin/bash "$helper" ruwac unused-bootstrap)
@@ -164,10 +186,10 @@ for package in "${packages[@]}"; do
 done
 stage=receipt
 dnf_version=$(dnf --version)
-python3 - "$fedora_release" "$legacy" "$expected" "${dnf_version%%$'\n'*}" "$scope" "$operation" "$preserved_terminals" "${rpm_evidence[@]}" <<'PYTHON'
+python3 - "$fedora_release" "$legacy" "$expected" "${dnf_version%%$'\n'*}" "$scope" "$operation" "$preserved_terminals" "$update_inventory_verified" "${rpm_evidence[@]}" <<'PYTHON'
 import json
 import sys
-fedora_release, legacy, after, dnf, scope, operation, terminal_count, *rpm_fields = sys.argv[1:]
+fedora_release, legacy, after, dnf, scope, operation, terminal_count, inventory, *rpm_fields = sys.argv[1:]
 keys = ("name", "version", "release", "arch", "header_sha256", "rpm_sha256")
 identities = [dict(zip(keys, rpm_fields[offset:offset + len(keys)], strict=True))
               for offset in range(0, len(rpm_fields), len(keys))]
@@ -177,6 +199,7 @@ result = {
     "dnf": dnf, "before": legacy if operation == "upgrade" else None, "after": after,
     "scope": scope, "packages": [rpm["name"] for rpm in identities],
     "rpm_artifacts": identities,
+    "unprivileged_update_inventory_verified": inventory == "true",
     "protected_package_state_and_elevated_query": True,
     "gpg_checks_enabled_and_installed_rpm_has_signature_header": True,
 }
