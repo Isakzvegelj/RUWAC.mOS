@@ -1,331 +1,72 @@
-name: Mac engineering verification
+name: Rehearse SFTP transport recovery
 
 on:
-  pull_request:
   push:
-    branches: [main]
-  workflow_dispatch:
-    inputs:
-      fedora_secret_service:
-        description: Run the Fedora Secret Service packaged-reader fixture
-        type: boolean
-        default: false
-      fedora_copr_version:
-        description: Run the Fedora COPR install and upgrade fixtures for this binary RPM version
-        type: string
-        default: ""
-      universal:
-        description: Verify both slices of the development archive on Apple silicon
-        type: boolean
-        default: false
-      universal_intel:
-        description: Verify both slices of the development archive on Intel
-        type: boolean
-        default: false
-      compatibility:
-        description: Build pinned historical engines and run coexistence checks
-        type: boolean
-        default: false
-      arm_runner:
-        description: GitHub-hosted Apple silicon macOS image
-        type: choice
-        default: macos-26
-        options:
-          - macos-26
-          - macos-15
-          - xcode-27
-      intel_runner:
-        description: GitHub-hosted Intel macOS image
-        type: choice
-        default: macos-15-intel
-        options:
-          - macos-15-intel
-          - macos-26-intel
-      arm_only:
-        description: Run just the Apple silicon native verification for a runner comparison
-        type: boolean
-        default: false
-      intel_only:
-        description: Run just the Intel native verification for a runner comparison
-        type: boolean
-        default: false
+    branches: [qualification/vmm-sftp-transport-recovery-20261203]
+    paths: [.github/workflows/verification.yml]
 
 permissions:
   contents: read
 
-concurrency:
-  # Preserve receipts for each published commit while canceling superseded PR runs.
-  group: mac-verification-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.sha }}
-  cancel-in-progress: true
-
 jobs:
-  public-source:
-    name: Public source checks
+  ssh-recovery:
+    name: OpenSSH and rsync recovery (Linux x86_64)
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 18
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
         with:
           persist-credentials: false
-          fetch-depth: 0
-      - name: Install pinned privacy and workflow validators
-        run: |
-          curl -fsSL --retry 3 https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz -o "$RUNNER_TEMP/gitleaks.tar.gz"
-          printf '551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  %s\n' "$RUNNER_TEMP/gitleaks.tar.gz" | sha256sum -c -
-          curl -fsSL --retry 3 https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz -o "$RUNNER_TEMP/actionlint.tar.gz"
-          printf '8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  %s\n' "$RUNNER_TEMP/actionlint.tar.gz" | sha256sum -c -
-          mkdir "$RUNNER_TEMP/validators"
-          tar -xzf "$RUNNER_TEMP/gitleaks.tar.gz" -C "$RUNNER_TEMP/validators" gitleaks
-          tar -xzf "$RUNNER_TEMP/actionlint.tar.gz" -C "$RUNNER_TEMP/validators" actionlint
-      - name: Verify public inventory, history and workflows
+          fetch-depth: 2
+      - name: Run the real OpenSSH transfer and recovery fixture
+        shell: bash
         env:
-          EVENT_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          CARGO_PROFILE_DEV_DEBUG: "0"
+          CARGO_PROFILE_TEST_DEBUG: "0"
+          CARGO_INCREMENTAL: "0"
         run: |
-          git diff --check HEAD^ HEAD
-          python3 -B scripts/test-package-verification.py
-          python3 -B scripts/test-install-verification.py
-          python3 -B scripts/public-files.py --tracked
-          python3 -B scripts/test-compatibility-engines.py
-          python3 -B scripts/privacy-check.py --outgoing "$EVENT_BASE"
-          RUWAC_GITLEAKS="$RUNNER_TEMP/validators/gitleaks" python3 -B scripts/test-privacy-check.py
-          "$RUNNER_TEMP/validators/actionlint" -shellcheck= -pyflakes=
-          "$RUNNER_TEMP/validators/gitleaks" dir . --config scripts/gitleaks.toml --no-banner --redact > "$RUNNER_TEMP/scan.log" 2>&1 || { echo 'Secret scan failed. Inspect privately.'; exit 1; }
-          "$RUNNER_TEMP/validators/gitleaks" git . --config scripts/gitleaks.toml --log-opts=--all --no-banner --redact > "$RUNNER_TEMP/history.log" 2>&1 || { echo 'Git history secret scan failed. Inspect privately.'; exit 1; }
-
-  fedora-copr:
-    name: Fedora ${{ matrix.fedora.release }} COPR ${{ matrix.transaction.operation }} (${{ matrix.transaction.scope }})
-    if: inputs.fedora_copr_version != ''
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        fedora:
-          - release: 44
-            image: quay.io/fedora/fedora@sha256:af29a17808b9054b871db988171f0c6c6186306d5817bc2e60c3d257564634e4
-            artifact_prefix: fedora-copr
-          - release: 45
-            image: quay.io/fedora/fedora@sha256:d4eed00dd63f7975730f283eecf48401025802f2f1f2c5f584b3c5340196b550
-            artifact_prefix: fedora45-copr
-        transaction:
-          - operation: install
-            scope: cli
-          - operation: upgrade
-            scope: cli
-          - operation: upgrade
-            scope: desktop
-    env:
-      FEDORA_IMAGE: ${{ matrix.fedora.image }}
-      FEDORA_RELEASE: ${{ matrix.fedora.release }}
-      EXPECTED_VERSION: ${{ inputs.fedora_copr_version }}
-      PACKAGE_SCOPE: ${{ matrix.transaction.scope }}
-      COPR_OPERATION: ${{ matrix.transaction.operation }}
-    steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
-        with:
-          persist-credentials: false
-      - name: Rehearse the signed COPR transaction in a disposable Fedora container
-        run: |
-          set -o pipefail
-          [[ "$EXPECTED_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && ( $PACKAGE_SCOPE == cli || $PACKAGE_SCOPE == desktop ) ]]
-          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          tar -cf - App/Resources/RemoteRUWACSetup.sh Tests/Fixtures/fedora-copr-install.sh \
-            Tests/Fixtures/fedora-copr-terminals.py Tests/Fixtures/protocol.py Tests/Fixtures/tui_startup.py \
-            Tests/Fixtures/primary/receiver.py |
-            docker run --rm -i --platform linux/amd64 -e RUWAC_DISPOSABLE_FEDORA=1 "$FEDORA_IMAGE" \
-              /bin/bash -ec 'cd /tmp; tar -xf -; bash Tests/Fixtures/fedora-copr-install.sh App/Resources/RemoteRUWACSetup.sh "$1" "$2" "$3" "$4"' \
-              fixture "$EXPECTED_VERSION" "$PACKAGE_SCOPE" "$COPR_OPERATION" "$FEDORA_RELEASE" > "$RUNNER_TEMP/copr-result.json"
-          python3 -B - <<'PY'
-          import hashlib
-          import json
-          import os
+          set -euo pipefail
+          test "$(uname -m)" = x86_64
+          test -x /usr/sbin/sshd
+          test -x /usr/bin/rsync
+          sudo -n install -d -m 0755 /run/sshd
+          test "$(git show HEAD^:NativeFiles/tests/loopback.py | git hash-object --stdin)" = \
+               "$(git hash-object NativeFiles/tests/loopback.py)"
+          rustup toolchain install 1.100.1 --profile minimal
+          export CARGO_TARGET_DIR="$RUNNER_TEMP/native-files"
+          cargo +1.100.1 test --manifest-path NativeFiles/Cargo.toml --locked --message-format json > "$RUNNER_TEMP/files-test.jsonl"
+          cargo +1.100.1 build --manifest-path NativeFiles/Cargo.toml --locked
+          recovery="$(python3 -B - "$RUNNER_TEMP/files-test.jsonl" <<'PY'
+          import json, sys
           from pathlib import Path
-          import subprocess
-
-          receipt = Path(os.environ["RUNNER_TEMP"]) / "copr-result.json"
-          result = json.loads(receipt.read_bytes())
-          if (result.get("status") != "passed" or result.get("after") != os.environ["EXPECTED_VERSION"]
-                  or result.get("scope") != os.environ["PACKAGE_SCOPE"]
-                  or result.get("operation") != os.environ["COPR_OPERATION"]
-                  or result.get("distribution") != f"fedora-{os.environ['FEDORA_RELEASE']}-x86_64"):
-              raise SystemExit("Unexpected Fedora COPR result.")
-          result.update(
-              source_commit=os.environ["GITHUB_SHA"],
-              source_tree=subprocess.check_output(["git", "rev-parse", "HEAD^{tree}"], text=True).strip(),
-              source_archive_sha256=hashlib.sha256(subprocess.check_output(["git", "archive", "HEAD"])).hexdigest(),
-              image=os.environ["FEDORA_IMAGE"],
-              helper_sha256=hashlib.sha256(Path("App/Resources/RemoteRUWACSetup.sh").read_bytes()).hexdigest(),
-              driver_sha256=hashlib.sha256(Path("Tests/Fixtures/fedora-copr-install.sh").read_bytes()).hexdigest(),
-              terminal_fixture_sha256={
-                  name: hashlib.sha256(Path("Tests/Fixtures", name).read_bytes()).hexdigest()
-                  for name in ("fedora-copr-terminals.py", "primary/receiver.py", "protocol.py", "tui_startup.py")
-              },
-          )
-          receipt.write_text(json.dumps(result, indent=2) + "\n")
+          messages = [json.loads(line) for line in Path(sys.argv[1]).read_text().splitlines() if line.startswith("{")]
+          fixture, = [message["executable"] for message in messages
+                      if message.get("reason") == "compiler-artifact" and message.get("executable")
+                      and message["profile"].get("test")]
+          print(fixture)
+          PY
+          )"
+          python3 -B NativeFiles/tests/loopback.py "$CARGO_TARGET_DIR/debug/ruwac-macos-files" "$recovery"
+          export RECOVERY="$recovery"
+          python3 -B - "$CARGO_TARGET_DIR/debug/ruwac-macos-files" <<'PY'
+          import hashlib, json, os, subprocess, sys
+          from pathlib import Path
+          git = lambda *args: subprocess.check_output(["git", *args], text=True).strip()
+          sha = lambda file: hashlib.sha256(Path(file).read_bytes()).hexdigest()
+          receipt = {
+              "result": "passed",
+              "fixture_source_commit": git("rev-parse", "HEAD^"),
+              "fixture_source_sha256": sha("NativeFiles/tests/loopback.py"),
+              "cargo_lock_sha256": sha("NativeFiles/Cargo.lock"),
+              "helper_sha256": sha(sys.argv[1]),
+              "recovery_test_sha256": sha(os.environ["RECOVERY"]),
+              "architecture": os.uname().machine,
+              "transport_drop_then_resume": True,
+          }
+          Path(os.environ["RUNNER_TEMP"], "sftp-recovery-result.json").write_text(json.dumps(receipt, indent=2) + "\n")
           PY
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: ${{ matrix.fedora.artifact_prefix }}-${{ matrix.transaction.operation }}-${{ matrix.transaction.scope }}
-          path: ${{ runner.temp }}/copr-result.json
+          name: sftp-recovery-result
+          path: ${{ runner.temp }}/sftp-recovery-result.json
           if-no-files-found: error
-
-  fedora-secret-service:
-    name: Fedora 44 Secret Service reader
-    if: inputs.fedora_secret_service
-    runs-on: ubuntu-24.04
-    timeout-minutes: 12
-    env:
-      FEDORA_IMAGE: quay.io/fedora/fedora@sha256:af29a17808b9054b871db988171f0c6c6186306d5817bc2e60c3d257564634e4
-    steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
-        with:
-          persist-credentials: false
-      - name: Exercise the packaged reader against an isolated generated keyring
-        run: |
-          set -o pipefail
-          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          tar -cf - App/Resources/RemminaCredential.py Tests/Fixtures/fedora-secret-service-container.sh |
-            docker run --rm -i --platform linux/amd64 -e RUWAC_DISPOSABLE_FEDORA=1 "$FEDORA_IMAGE" \
-              /bin/bash -ec 'cd /tmp; tar -xf -; bash Tests/Fixtures/fedora-secret-service-container.sh App/Resources/RemminaCredential.py' \
-              > "$RUNNER_TEMP/secret-service.json"
-          python3 -B - <<'PYTHON'
-          import hashlib
-          import json
-          import os
-          from pathlib import Path
-          import subprocess
-
-          receipt = Path(os.environ["RUNNER_TEMP"]) / "secret-service.json"
-          result = json.loads(receipt.read_bytes())
-          if result.get("status") != "passed" or not result.get("private_runtime_bus"):
-              raise SystemExit("Unexpected Secret Service result.")
-          result.update(
-              source_commit=os.environ["GITHUB_SHA"],
-              source_tree=subprocess.check_output(["git", "rev-parse", "HEAD^{tree}"], text=True).strip(),
-              image=os.environ["FEDORA_IMAGE"],
-              helper_sha256=hashlib.sha256(Path("App/Resources/RemminaCredential.py").read_bytes()).hexdigest(),
-              driver_sha256=hashlib.sha256(Path("Tests/Fixtures/fedora-secret-service-container.sh").read_bytes()).hexdigest(),
-          )
-          receipt.write_text(json.dumps(result, indent=2) + "\n")
-          PYTHON
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: fedora-secret-service
-          path: ${{ runner.temp }}/secret-service.json
-          if-no-files-found: error
-
-  native:
-    if: inputs.fedora_copr_version == '' && !inputs.fedora_secret_service
-    name: macOS verification (${{ matrix.architecture }})
-    strategy:
-      fail-fast: false
-      matrix:
-        architecture: ${{ fromJSON(inputs.arm_only && !inputs.intel_only && '["arm64"]' ||
-          inputs.intel_only && !inputs.arm_only && '["x86_64"]' || '["arm64","x86_64"]') }}
-    runs-on: ${{ matrix.architecture == 'arm64' &&
-      (inputs.arm_runner == 'xcode-27' && 'xcode-27' || inputs.arm_runner == 'macos-15' && 'macos-15' || 'macos-26') ||
-      (inputs.intel_runner == 'macos-26-intel' && 'macos-26-intel' || 'macos-15-intel') }}
-    # Cold Intel builds reached Xcode tests at minute 36 in CI.
-    timeout-minutes: ${{ matrix.architecture == 'x86_64' && (inputs.universal_intel && 120 || 90) || (inputs.universal && 75 || 50) }}
-    steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
-        with:
-          persist-credentials: false
-          fetch-depth: ${{ inputs.compatibility && '0' || '1' }}
-      - name: Select Xcode 26.3 on macOS 15
-        if: (matrix.architecture == 'x86_64' && inputs.intel_runner != 'macos-26-intel') ||
-          (matrix.architecture == 'arm64' && inputs.arm_runner == 'macos-15')
-        run: |
-          developer_dir=/Applications/Xcode_26.3.app/Contents/Developer
-          test -x "$developer_dir/usr/bin/xcodebuild"
-          DEVELOPER_DIR="$developer_dir" xcodebuild -version
-          printf 'DEVELOPER_DIR=%s\n' "$developer_dir" >> "$GITHUB_ENV"
-      - name: Install native build tools
-        env:
-          HOMEBREW_NO_AUTO_UPDATE: 1
-        run: |
-          sw_vers
-          brew install xcodegen rsync
-          printf '%s/bin\n' "$(brew --prefix rsync)" >> "$GITHUB_PATH"
-          xcodebuild -downloadComponent MetalToolchain
-          rustup toolchain install stable --profile minimal --component clippy --component rustfmt
-          rustup default stable
-      - name: Install the complementary Rust target for the universal archive
-        if: (matrix.architecture == 'arm64' && inputs.universal) || (matrix.architecture == 'x86_64' && inputs.universal_intel)
-        env:
-          CROSS_TARGET: ${{ matrix.architecture == 'arm64' && 'x86_64-apple-darwin' || 'aarch64-apple-darwin' }}
-        run: rustup target add "$CROSS_TARGET"
-      - name: Build historical routing fixtures
-        id: compatibility_build
-        if: inputs.compatibility
-        run: python3 -B scripts/build-compatibility-engines.py "$RUNNER_TEMP/compatibility"
-      - name: Run native verification
-        id: native_verify
-        env:
-          EXPECTED_ARCH: ${{ matrix.architecture }}
-          COMPATIBILITY: ${{ inputs.compatibility }}
-          UNIVERSAL: ${{ (matrix.architecture == 'arm64' && inputs.universal) || (matrix.architecture == 'x86_64' && inputs.universal_intel) }}
-        run: |
-          options=()
-          if [[ "$UNIVERSAL" == true ]]; then
-            options+=(--universal)
-          fi
-          if [[ "$COMPATIBILITY" == true ]]; then
-            options+=(--older-engine "$RUNNER_TEMP/compatibility/older-engine/ruwac")
-            options+=(--previous-engine "$RUNNER_TEMP/compatibility/previous-engine/ruwac")
-          fi
-          python3 -B scripts/verify-macos.py "$RUNNER_TEMP/verification" --expect-arch "$EXPECTED_ARCH" --lint --show-failures "${options[@]}"
-      - name: Record the sanitized verification receipt in the job log
-        id: log_verification
-        if: ${{ !cancelled() && (steps.native_verify.outcome == 'success' || steps.native_verify.outcome == 'failure') }}
-        env:
-          EXPECTED_ARCH: ${{ matrix.architecture }}
-        run: python3 -B scripts/log-native-receipt.py "$RUNNER_TEMP/verification/receipt.json" "$GITHUB_SHA" "$EXPECTED_ARCH"
-      - name: Upload the verification receipt
-        id: upload_verification
-        continue-on-error: true
-        if: ${{ !cancelled() && steps.log_verification.outcome == 'success' }}
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: verification-${{ matrix.architecture }}
-          path: ${{ runner.temp }}/verification/receipt.json
-          if-no-files-found: error
-      - name: Retry the verification receipt upload
-        if: ${{ !cancelled() && steps.upload_verification.outcome == 'failure' }}
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: verification-${{ matrix.architecture }}-retry
-          path: ${{ runner.temp }}/verification/receipt.json
-          if-no-files-found: error
-
-      - name: Upload historical engine provenance
-        if: ${{ !cancelled() && inputs.compatibility && steps.compatibility_build.outcome == 'success' }}
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: compatibility-${{ matrix.architecture }}
-          path: ${{ runner.temp }}/compatibility/compatibility.json
-          if-no-files-found: error
-
-  advisories:
-    name: Dependency advisories
-    runs-on: ubuntu-24.04
-    timeout-minutes: 25
-    steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
-        with:
-          persist-credentials: false
-      - run: python3 -B scripts/check-rdp-vendor.py
-      - name: Scan the locked Swift packages for advisories
-        run: |
-          curl -fsSL --retry 3 https://github.com/google/osv-scanner/releases/download/v2.7.1/osv-scanner_linux_amd64 -o "$RUNNER_TEMP/osv-scanner"
-          printf 'fb7dab19a8bd9bbe5c3189f09d4b7ee1820c9553a23bac202648a56efd2f6ee8  %s\n' "$RUNNER_TEMP/osv-scanner" | sha256sum -c -
-          chmod 700 "$RUNNER_TEMP/osv-scanner"
-          sha256sum Package.resolved
-          "$RUNNER_TEMP/osv-scanner" scan source --lockfile=Package.resolved --all-packages
-      - run: cargo install cargo-audit --version 0.22.2 --locked --root "$RUNNER_TEMP/audit"
-      - run: |
-          failed=0
-          for lockfile in NativeEngine/Cargo.lock NativeFiles/Cargo.lock NativeRDP/Cargo.lock; do
-            "$RUNNER_TEMP/audit/bin/cargo-audit" audit --file "$lockfile" || failed=1
-          done
-          exit "$failed"
