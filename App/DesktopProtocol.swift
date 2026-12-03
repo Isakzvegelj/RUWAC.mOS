@@ -42,6 +42,31 @@ struct DesktopSession: Decodable, Identifiable, Hashable, Sendable {
     }
 }
 
+struct LiveTerminalIdentity: Codable, Equatable, Sendable {
+    let window: String
+    let pane: String
+    let pid: Int
+
+    func validate() throws {
+        try DesktopClient.requireID(window, kind: "window")
+        try DesktopClient.requireID(pane, kind: "pane")
+        guard pid > 0 else { throw DesktopError.invalidTarget }
+    }
+}
+
+struct CreatedDesktopSession: Decodable, Sendable {
+    let session: String
+    let window: String?
+    let pane: String?
+    let pid: Int?
+
+    var initialTerminal: LiveTerminalIdentity? {
+        guard let window, let pane, let pid else { return nil }
+        let terminal = LiveTerminalIdentity(window: window, pane: pane, pid: pid)
+        return (try? terminal.validate()) != nil ? terminal : nil
+    }
+}
+
 struct DesktopWindow: Decodable, Identifiable, Hashable, Sendable {
     let id: String
     let name: String
@@ -150,6 +175,12 @@ struct DesktopClient: Sendable {
     @discardableResult
     func createSession(named name: String, on machine: Machine, arguments: [String]? = nil,
                        sizePolicy: TerminalSizingPolicy = .legacy, socket: String? = nil) async throws -> String {
+        try await createSessionDetails(named: name, on: machine, arguments: arguments,
+                                       sizePolicy: sizePolicy, socket: socket).session
+    }
+
+    func createSessionDetails(named name: String, on machine: Machine, arguments: [String]? = nil,
+                              sizePolicy: TerminalSizingPolicy = .legacy, socket: String? = nil) async throws -> CreatedDesktopSession {
         guard !machine.isExample else { throw DesktopError.invalidTarget }
         try Self.requireSessionName(name)
         if machine.isLocal, socket == nil {
@@ -164,9 +195,20 @@ struct DesktopClient: Sendable {
             }
             parameters["size_policy"] = sizePolicy.rawValue
         }
-        let created: Created = try await request("session.create", params: parameters, on: machine, socket: socket)
+        let created: CreatedDesktopSession = try await request("session.create", params: parameters, on: machine, socket: socket)
         try Self.requireID(created.session, kind: "session")
-        return created.session
+        return created
+    }
+
+    func requireLiveTerminal(_ terminal: LiveTerminalIdentity, session: String, socket: String) async throws {
+        try terminal.validate()
+        try Self.requireID(session, kind: "session")
+        try Self.requireSocketPath(socket)
+        let job: TerminalJob = try await request("job.query", params: ["pane": terminal.pane], on: .local, socket: socket)
+        guard job.session == session, job.window == terminal.window, job.id == terminal.pane,
+              job.pid == terminal.pid, job.phase == "running" else {
+            throw DesktopError.failed("The saved agent terminal is no longer available.")
+        }
     }
 
     func sizingStatus(for session: DesktopSession, on machine: Machine) async throws -> TerminalSizingStatus {
@@ -288,7 +330,13 @@ struct DesktopClient: Sendable {
         let controllerOwnedSizing: Int?
         enum CodingKeys: String, CodingKey { case controllerOwnedSizing = "controller_owned_sizing" }
     }
-    private struct Created: Decodable { let session: String }
+    private struct TerminalJob: Decodable {
+        let id: String
+        let window: String
+        let session: String
+        let pid: Int?
+        let phase: String
+    }
     private struct CreatedWindow: Decodable { let window: String }
 
     private static let demoSession = DesktopSession(sessionID: "session_" + String(repeating: "a", count: 32),

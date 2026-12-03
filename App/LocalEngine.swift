@@ -79,12 +79,12 @@ struct LocalEngine: Sendable {
     }
 
     func createSession(named name: String, arguments: [String]? = nil,
-                       sizePolicy: TerminalSizingPolicy = .legacy) async throws -> (session: String, socket: String) {
+                       sizePolicy: TerminalSizingPolicy = .legacy) async throws -> (session: String, socket: String, terminal: LiveTerminalIdentity?) {
         try DesktopClient.requireSessionName(name)
         if let pinnedSocket {
-            let session = try await client.createSession(named: name, on: .local, arguments: arguments,
-                                                         sizePolicy: sizePolicy, socket: pinnedSocket)
-            return (session, pinnedSocket)
+            let created = try await client.createSessionDetails(named: name, on: .local, arguments: arguments,
+                                                                sizePolicy: sizePolicy, socket: pinnedSocket)
+            return (created.session, pinnedSocket, created.initialTerminal)
         }
         guard let stateFile else { throw DesktopError.invalidTarget }
         let routing = try await command(socket: socket).run(["engine", "route", "--history", stateFile.path, "--json"], input: nil)
@@ -99,9 +99,9 @@ struct LocalEngine: Sendable {
             throw DesktopError.invalidReply
         }
         let selectedSocket = try socket(for: nameOnDisk == "control.sock" ? nil : nameOnDisk)
-        let session = try await client.createSession(named: name, on: .local, arguments: arguments,
-                                                     sizePolicy: sizePolicy, socket: selectedSocket)
-        return (session, selectedSocket)
+        let created = try await client.createSessionDetails(named: name, on: .local, arguments: arguments,
+                                                            sizePolicy: sizePolicy, socket: selectedSocket)
+        return (created.session, selectedSocket, created.initialTerminal)
     }
 
     struct UpdatedWorkspace: Decodable {
@@ -184,12 +184,14 @@ struct LocalEngine: Sendable {
         let session: String
         let socket: String
         let launch: TerminalLaunch
+        var terminal: LiveTerminalIdentity? = nil
     }
 
     func create(name: String, command: TerminalLaunch, keepEnded: Bool = false) async throws -> CreatedTerminal {
         let target = try await createSession(named: name, arguments: [command.executable] + command.arguments)
         let attachment = launch(["attach", "--session", target.session], socket: target.socket, keepEnded: keepEnded)
-        return CreatedTerminal(session: target.session, socket: target.socket, launch: attachment)
+        return CreatedTerminal(session: target.session, socket: target.socket, launch: attachment,
+                               terminal: target.terminal)
     }
 
     private struct RouteReply: Decodable {

@@ -9,6 +9,7 @@ struct AgentSessionHistory {
         let session: String
         let socket: String
         let recipe: TerminalRecipe
+        var terminal: LiveTerminalIdentity? = nil
 
         var id: String { "\(socket)\u{0}\(session)" }
     }
@@ -34,7 +35,10 @@ struct AgentSessionHistory {
         guard case .agent = entry.recipe,
               (try? DesktopClient.requireID(entry.session, kind: "session")) != nil,
               (try? DesktopClient.requireSocketPath(entry.socket)) != nil else { return }
-        let recent = [entry] + entries.filter { $0.id != entry.id }
+        var entry = entry
+        let previous = entries
+        if entry.terminal == nil { entry.terminal = previous.first { $0.id == entry.id }?.terminal }
+        let recent = [entry] + previous.filter { $0.id != entry.id }
         if let data = try? JSONEncoder().encode(Array(recent.prefix(256))) {
             preferences.set(data, forKey: Self.key)
         }
@@ -63,9 +67,10 @@ struct WorkspaceAgents: View {
     @State private var query = ""
     @State private var loading = true
     @State private var issue: String?
+    @State private var opening: Task<Void, Never>?
     let machines: [Machine]
     let history: AgentSessionHistory
-    let open: (AgentSessionHistory.Entry, DesktopSession, LocalEngine) -> Void
+    let open: (AgentSessionHistory.Entry, DesktopSession, LocalEngine) async throws -> Void
     let launch: (RemoteAgent, Machine) -> Void
     let addMachine: () -> Void
     let manageMachines: () -> Void
@@ -89,6 +94,8 @@ struct WorkspaceAgents: View {
                     let visible = rows.filter { $0.includes(query) }
                     if loading {
                         ProgressView().controlSize(.small).accessibilityLabel("Loading agent sessions")
+                    } else if opening != nil {
+                        ProgressView().controlSize(.small).accessibilityLabel("Opening agent terminal")
                     } else if let issue {
                         Text(issue).foregroundStyle(.secondary)
                     }
@@ -99,7 +106,16 @@ struct WorkspaceAgents: View {
                         if visible.isEmpty { Text("No matching sessions").foregroundStyle(.secondary) }
                         ForEach(visible) { row in
                             Button {
-                                if let session = row.session, let engine { open(row.entry, session, engine) }
+                                guard let session = row.session, let engine, opening == nil else { return }
+                                issue = nil
+                                opening = Task {
+                                    defer { opening = nil }
+                                    do {
+                                        try await open(row.entry, session, engine)
+                                    } catch where !Task.isCancelled {
+                                        issue = error.localizedDescription
+                                    } catch {}
+                                }
                             } label: {
                                 VStack(alignment: .leading) {
                                     Label(row.title, systemImage: row.session?.isDormant == true ? "clock" : "terminal")
@@ -109,7 +125,7 @@ struct WorkspaceAgents: View {
                                 }
                             }
                             .buttonStyle(.borderless)
-                            .disabled(row.session == nil || engine == nil)
+                            .disabled(row.session == nil || engine == nil || opening != nil)
                         }
                     }
                 }
@@ -136,6 +152,7 @@ struct WorkspaceAgents: View {
         }
         .padding(16)
         .frame(width: 520, height: 420)
+        .onDisappear { opening?.cancel() }
         .task {
             do {
                 let local = try LocalEngine.open()

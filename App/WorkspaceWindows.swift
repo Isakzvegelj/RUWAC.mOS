@@ -65,7 +65,8 @@ final class WorkspacePaneState {
         session = created.session
         daemonLaunch = created.launch
         if let recipe, case .agent = recipe {
-            AgentSessionHistory().remember(.init(session: created.session, socket: created.socket, recipe: recipe))
+            AgentSessionHistory().remember(.init(session: created.session, socket: created.socket, recipe: recipe,
+                                                  terminal: created.terminal))
         }
     }
 

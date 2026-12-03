@@ -38,6 +38,26 @@ struct AgentsAndAppearanceTests {
         #expect(history.rows([resumed, resumed], defaultSocket: otherSocket, machines: [machine]).first?.session == nil)
     }
 
+    @Test func keepsTheSavedAgentProcessIdentityWhenRestoringOldHistory() throws {
+        let suite = "RUWACAgentsIdentityTest.\(UUID())"
+        let preferences = try #require(UserDefaults(suiteName: suite))
+        defer { preferences.removePersistentDomain(forName: suite) }
+        let history = AgentSessionHistory(preferences: preferences)
+        let session = "session_" + String(repeating: "a", count: 32)
+        let window = "window_" + String(repeating: "b", count: 32)
+        let pane = "pane_" + String(repeating: "c", count: 32)
+        let socket = "/tmp/fixture-agent/engine-0.4.99m1.sock"
+        let recipe = TerminalRecipe.agent(UUID(), .codex)
+        let legacy = AgentSessionHistory.Entry(session: session, socket: socket, recipe: recipe)
+        try preferences.set(JSONEncoder().encode([legacy]), forKey: AgentSessionHistory.key)
+        #expect(history.rows([], defaultSocket: nil, machines: []).first?.entry == legacy)
+        let terminal = LiveTerminalIdentity(window: window, pane: pane, pid: 1234)
+        history.remember(.init(session: session, socket: socket, recipe: recipe, terminal: terminal))
+        history.remember(legacy)
+        let reopened = AgentSessionHistory(preferences: preferences)
+        #expect(reopened.rows([], defaultSocket: nil, machines: []).first?.entry.terminal == terminal)
+    }
+
     @Test func keepsUnavailableSavedAgentSessionsVisible() throws {
         let suite = "RUWACAgentsUnavailableTest.\(UUID())"
         let preferences = try #require(UserDefaults(suiteName: suite))

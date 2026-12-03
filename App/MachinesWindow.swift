@@ -586,18 +586,28 @@ struct MachinesWindow: View {
         }
     }
 
-    private func openAgentSession(_ entry: AgentSessionHistory.Entry, session: DesktopSession, engine: LocalEngine) {
-        showAgents = false
-        for inventory in windows.inventories {
-            if let existing = inventory.tabs.first(where: {
-                $0.state.session == entry.session && $0.state.sessionSocket == entry.socket
-            }) {
-                inventory.selected = existing.id
-                windows.show(inventory)
-                return
+    private func openAgentSession(_ entry: AgentSessionHistory.Entry, session: DesktopSession, engine: LocalEngine) async throws {
+        var arguments = ["attach", "--session", entry.session]
+        if let terminal = entry.terminal, !session.isDormant {
+            try await engine.client.requireLiveTerminal(terminal, session: entry.session, socket: entry.socket)
+            try Task.checkCancellation()
+            // An existing attachment may have navigated to a different pane.
+            arguments += ["--window", terminal.window, "--pane", terminal.pane]
+            if !session.usesControllerSizing { arguments.append("--viewer") }
+        } else {
+            for inventory in windows.inventories {
+                if let existing = inventory.tabs.first(where: {
+                    $0.state.session == entry.session && $0.state.sessionSocket == entry.socket
+                }) {
+                    showAgents = false
+                    inventory.selected = existing.id
+                    windows.show(inventory)
+                    return
+                }
             }
         }
-        let launch = engine.launch(["attach", "--session", entry.session], socket: entry.socket, keepEnded: true)
+        showAgents = false
+        let launch = engine.launch(arguments, socket: entry.socket, keepEnded: true)
         append(WorkspaceTab(title: session.name, icon: "terminal", content: .terminal(launch),
                             session: entry.session, sessionSocket: entry.socket, terminalRecipe: entry.recipe,
                             restoredLaunch: { try entry.recipe.launch(using: MachineLibraryStore().effectiveMachines()) },

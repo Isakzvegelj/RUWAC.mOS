@@ -120,6 +120,56 @@ struct DesktopProtocolTests {
         #expect(try await client.sizingStatus(for: endpoint, on: .local).cols == 74)
     }
 
+    @Test func verifiesSavedAgentPaneOnItsOriginalEngine() async throws {
+        let session = "session_" + String(repeating: "a", count: 32)
+        let window = "window_" + String(repeating: "b", count: 32)
+        let pane = "pane_" + String(repeating: "c", count: 32)
+        let socket = "/tmp/generated-engine/retained.sock"
+        let target = LiveTerminalIdentity(window: window, pane: pane, pid: 1234)
+
+        func client(pid: Int, phase: String, reportedWindow: String, reportedSession: String) -> DesktopClient {
+            DesktopClient(command: TestCommand { _, _ in throw DesktopError.invalidReply }) { usedSocket in
+                #expect(usedSocket == socket)
+                return TestCommand { arguments, input in
+                    #expect(arguments == ["request"])
+                    let payload = try #require(input)
+                    let request = try #require(JSONSerialization.jsonObject(with: payload) as? [String: Any])
+                    let id = try #require(request["id"] as? String)
+                    switch request["method"] as? String {
+                    case "session.create":
+                        return ["version": 0, "id": id, "result": [
+                            "session": session, "pane": pane, "window": window, "pid": 1234,
+                        ]]
+                    case "job.query":
+                        #expect((request["params"] as? [String: String])?["pane"] == pane)
+                        return ["version": 0, "id": id, "result": [
+                            "id": pane, "session": reportedSession, "window": reportedWindow,
+                            "phase": phase, "pid": pid,
+                        ]]
+                    default: throw DesktopError.invalidReply
+                    }
+                }
+            }
+        }
+
+        let original = client(pid: 1234, phase: "running", reportedWindow: window, reportedSession: session)
+        let receipt = try await original.createSessionDetails(named: "Generated agent", on: .local, socket: socket)
+        #expect(receipt.initialTerminal == target)
+        try await original.requireLiveTerminal(target, session: session, socket: socket)
+        let wrongWindow = "window_" + String(repeating: "d", count: 32)
+        let wrongSession = "session_" + String(repeating: "e", count: 32)
+        for decoy in [
+            client(pid: 1235, phase: "running", reportedWindow: window, reportedSession: session),
+            client(pid: 1234, phase: "ended", reportedWindow: window, reportedSession: session),
+            client(pid: 1234, phase: "running", reportedWindow: wrongWindow, reportedSession: session),
+            client(pid: 1234, phase: "running", reportedWindow: window, reportedSession: wrongSession),
+        ] {
+            await #expect(throws: DesktopError.failed("The saved agent terminal is no longer available.")) {
+                try await decoy.requireLiveTerminal(target, session: session, socket: socket)
+            }
+        }
+    }
+
     @Test func verifiesCorrelationAndProvidesOfflineDemo() async throws {
         let client = DesktopClient(command: TestCommand { _, _ in ["version": 0, "id": "wrong", "result": ["session": "fake"]] })
         await #expect(throws: DesktopError.invalidReply) {

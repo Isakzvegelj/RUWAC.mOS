@@ -108,6 +108,8 @@ def required_app_tests(args):
         "DraftImageTests/attachesToLocalSSHAndNestedDraftsThroughTheGuardedRoutes",
         "PreviewTunnelTests/cancelledAttemptLeavesTheReplacementLoopbackTunnelUsable",
         "AgentsAndAppearanceTests/keepsUnavailableSavedAgentSessionsVisible",
+        "AgentsAndAppearanceTests/keepsTheSavedAgentProcessIdentityWhenRestoringOldHistory",
+        "DesktopProtocolTests/verifiesSavedAgentPaneOnItsOriginalEngine",
         "PrimaryRelayTests/deliversOnlyTheConfirmedMousePairToTheAuthenticatedRDPServer",
         "WorkspaceInventoryTests/reparentsAnAttachedTerminalWithoutRestartingItsProcess",
         "WorkspaceInventoryTests/movesASizingControllerWithoutChangingItsAttachedClient",
