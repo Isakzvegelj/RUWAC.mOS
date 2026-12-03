@@ -21,6 +21,9 @@ class NativeHelperNoticesTests(unittest.TestCase):
         self.root, self.records = home / "repo", home / "records"
         self.root.mkdir()
         self.records.mkdir()
+        self.upstream = self.root / "Distribution/NativeNoticeSources"
+        self.upstream.mkdir(parents=True)
+        (self.upstream / "sources.json").write_text("{}")
         self.output = home / "notices.zip"
         registry = home / "generated-registry"
         self.vendor = self.root / "NativeRDP/vendor/generated"
@@ -106,6 +109,39 @@ class NativeHelperNoticesTests(unittest.TestCase):
             archive.writestr("notices/unlisted.txt", "generated extra notice")
         with self.assertRaisesRegex(ValueError, "unexpected entries"):
             COLLECTOR["verify_helpers"](self.records, self.output)
+
+    def test_uses_recorded_source_only_for_the_exact_registry_revision(self):
+        repository = "https://example.test/generated-source"
+        revision = "a" * 40
+        license_file = self.upstream / "LICENSE"
+        license_file.write_text("Generated upstream notice.")
+        (self.upstream / "sources.json").write_text(json.dumps({"declared@1.1.3": {
+            "repository": repository, "revision": revision, "crate_path": "crate",
+            "files": {"LICENSE": {"path": license_file.relative_to(self.root).as_posix(),
+                                  "sha256": hashlib.sha256(license_file.read_bytes()).hexdigest()}},
+        }}))
+        self.registry.joinpath("terms.custom").unlink()
+        vcs = self.registry / ".cargo_vcs_info.json"
+        vcs.write_text(json.dumps({"git": {"sha1": revision}, "path_in_vcs": "crate"}))
+        for file in self.records.glob("*.metadata"):
+            metadata = json.loads(file.read_text())
+            for package in metadata["packages"]:
+                if package["name"] == "declared":
+                    package.update(repository=repository + ".git", license_file=None)
+            file.write_text(json.dumps(metadata))
+        self.make_archive()
+        with ZipFile(self.output) as archive:
+            inventory = json.loads(archive.read("manifest.json"))
+            package = next(p for p in inventory["packages"] if p["name"] == "declared")
+            self.assertEqual(package["notice_source"], {"repository": repository, "revision": revision})
+            self.assertEqual(archive.read(next(iter(package["notices"]))), license_file.read_bytes())
+        vcs.write_text(json.dumps({"git": {"sha1": "b" * 40}, "path_in_vcs": "crate"}))
+        with self.assertRaisesRegex(ValueError, "upstream notice source differs"):
+            self.make_archive(self.output.with_name("wrong-source.zip"))
+        vcs.write_text(json.dumps({"git": {"sha1": revision}, "path_in_vcs": "crate"}))
+        license_file.write_text("Tampered generated notice.")
+        with self.assertRaisesRegex(ValueError, "upstream notice bytes differ"):
+            self.make_archive(self.output.with_name("wrong-bytes.zip"))
 
     def test_refuses_a_registry_license_outside_its_package(self):
         metadata = self.records / "ruwac.metadata"

@@ -48,6 +48,24 @@ def notice_paths(package, root):
                 yield path.relative_to(directory).as_posix(), path
 
 
+def upstream_notices(root, package, directory, entry):
+    vcs = json.loads((directory / ".cargo_vcs_info.json").read_text(encoding="utf-8"))
+    repository = (package.get("repository") or "").removesuffix(".git")
+    if (repository != entry["repository"] or vcs["git"]["sha1"] != entry["revision"]
+            or vcs["path_in_vcs"] != entry["crate_path"]):
+        raise ValueError(f"Recorded upstream notice source differs for {package['name']}.")
+    notices = {}
+    for name, file in entry["files"].items():
+        path = (root / file["path"]).resolve(strict=True)
+        if Path(name).name != name or not path.is_relative_to(root):
+            raise ValueError("An upstream notice points outside its recorded source tree.")
+        data = path.read_bytes()
+        if hashlib.sha256(data).hexdigest() != file["sha256"]:
+            raise ValueError(f"Recorded upstream notice bytes differ for {package['name']}.")
+        notices[name] = data
+    return notices
+
+
 def add_entry(archive, name, data):
     entry = ZipInfo(name)
     entry.compress_type = ZIP_DEFLATED
@@ -58,6 +76,7 @@ def add_entry(archive, name, data):
 def collect(root, records, helpers, output):
     packages = {}
     targets_by_helper = {}
+    upstream = json.loads((root / "Distribution/NativeNoticeSources/sources.json").read_text(encoding="utf-8"))
     for helper in HELPERS:
         metadata = json.loads((records / f"{helper}.metadata").read_text(encoding="utf-8"))
         sources = {package["id"]: package for package in metadata["packages"]}
@@ -92,15 +111,20 @@ def collect(root, records, helpers, output):
                 source = directory.relative_to(root).as_posix()
             elif source != "registry+https://github.com/rust-lang/crates.io-index":
                 raise ValueError(f"Unrecognized Cargo source for {name}.")
+            texts = {label: path.read_bytes() for label, path in notice_paths(package, root)}
+            provenance = {}
+            upstream_source = upstream.get(f"{name}@{version}") if package["source"] else None
+            if not texts and upstream_source:
+                texts = upstream_notices(root, package, directory, upstream_source)
+                provenance["notice_source"] = {key: upstream_source[key] for key in ("repository", "revision")}
             notices = {}
-            for label, path in sorted(dict(notice_paths(package, root)).items()):
-                data = path.read_bytes()
+            for label, data in sorted(texts.items()):
                 archive_path = f"notices/{i}-{name}-{version}/{label}"
                 add_entry(archive, archive_path, data)
                 notices[archive_path] = hashlib.sha256(data).hexdigest()
             index["packages"].append({"name": name, "version": version, "source": source,
                                       "license": package["license"], "notices": notices,
-                                      "uses": sorted(packages[identity]["uses"])})
+                                      "uses": sorted(packages[identity]["uses"]), **provenance})
         add_entry(archive, "manifest.json", (json.dumps(index, indent=2) + "\n").encode())
 
 
