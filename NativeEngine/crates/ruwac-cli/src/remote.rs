@@ -195,6 +195,43 @@ impl Remote {
         }
         Ok(v)
     }
+    pub fn update_status(&self) -> io::Result<Value> {
+        let reply = self.exchange(&["update", "status", "--json"], Vec::new())?;
+        if reply["version"] != 0
+            || reply.get("error").is_some()
+            || !reply["result"]["automatic"].is_boolean()
+        {
+            return Err(io::Error::other("remote package update status rejected"));
+        }
+        Ok(reply)
+    }
+
+    pub fn update_check(&self) -> io::Result<Value> {
+        if self.update_status()?["result"]["manual_check"] != true {
+            return Err(io::Error::other(
+                "the SSH endpoint does not support a read-only Fedora package check",
+            ));
+        }
+        let reply = self.exchange(&["update", "check", "--json"], Vec::new())?;
+        if reply["version"] != 0 || reply.get("error").is_some() {
+            return Err(io::Error::other("remote Fedora package check rejected"));
+        }
+        crate::engine::checked_update_packages(&reply["result"])?;
+        Ok(reply)
+    }
+
+    pub fn update_apply(&self) -> io::Result<()> {
+        if self.update_status()?["result"]["manual_apply"] != true {
+            return Err(io::Error::other(
+                "the SSH endpoint does not support manual Fedora package updates",
+            ));
+        }
+        if !self.command(true, &["update", "apply"]).status()?.success() {
+            return Err(io::Error::other("remote package update did not complete"));
+        }
+        Ok(())
+    }
+
     pub fn engine_status(&self) -> io::Result<Value> {
         let v = self.exchange(&["engine", "status", "--json"], Vec::new())?;
         if v["version"] != 0

@@ -932,6 +932,39 @@ pub fn human(machine: &Value) -> String {
     out
 }
 
+pub fn checked_update_packages(report: &Value) -> io::Result<&serde_json::Map<String, Value>> {
+    report["packages"]
+        .as_object()
+        .filter(|packages| {
+            packages.iter().all(|(name, version)| {
+                matches!(name.as_str(), "ruwac" | "ruwac-desktop")
+                    && version.as_str().is_some_and(|version| {
+                        version.len() <= 128
+                            && version.bytes().next().is_some_and(|b| b.is_ascii_digit())
+                            && version
+                                .bytes()
+                                .all(|b| b.is_ascii_alphanumeric() || b".-_+~^:".contains(&b))
+                    })
+            })
+        })
+        .ok_or_else(|| io::Error::other("invalid Fedora package result"))
+}
+
+pub fn update_check_human(report: &Value) -> io::Result<String> {
+    let packages = checked_update_packages(report)?;
+    if packages.is_empty() {
+        return Ok("The Fedora COPR has no newer RUWAC packages for this installation.".into());
+    }
+    let mut message = "Available from the Fedora COPR".to_owned();
+    for (name, version) in packages {
+        message.push_str(&format!(
+            "\n  {name} {}",
+            version.as_str().unwrap_or_default()
+        ));
+    }
+    Ok(message)
+}
+
 /// Package-update status (fleet timer) plus whether engines still run an older
 /// version than the installed package. Read-only; works without a GUI.
 pub fn update_status(default: &Path) -> Value {
